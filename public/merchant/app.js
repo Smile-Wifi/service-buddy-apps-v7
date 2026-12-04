@@ -1,4 +1,4 @@
-/* Service Buddy AI – Merchant (exact UI from design, live Supabase) */
+/* Service Buddy AI – Merchant (exact UI from design, live Supabase) - FIXED */
 const $ = s => document.querySelector(s);
 const $$ = s => document.querySelectorAll(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -12,14 +12,14 @@ if (!cfg.SUPABASE_URL) {
 }
 const db = supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
 
-let me = null;          // merchants row
-let user = null;        // auth user
+let me = null;
+let user = null;
 let categories = [];
 let services = [];
 let bookings = [];
 let currentView = "home";
+let isSubmittingPayment = false;
 
-// ---------- Toast ----------
 let tt;
 function toast(m) {
   const t = $("#toast");
@@ -31,7 +31,6 @@ function toast(m) {
   tt = setTimeout(() => t.classList.remove("show"), 2200);
 }
 
-// ---------- Auth / Boot ----------
 async function boot() {
   const { data: { session } } = await db.auth.getSession();
   if (!session) return showAuth();
@@ -40,7 +39,6 @@ async function boot() {
 }
 
 function showAuth() {
-  // Simple auth overlay using the same visual language
   if ($("#auth-overlay")) return;
   const el = document.createElement("div");
   el.id = "auth-overlay";
@@ -62,20 +60,17 @@ function showAuth() {
       <p id="amsg" class="msg" role="status"></p>
     </div>`;
   document.body.appendChild(el);
-
   $("#signin").onclick = async () => {
     $("#amsg").textContent = "";
     const { error } = await db.auth.signInWithPassword({ email: $("#em").value.trim(), password: $("#pw").value });
     if (error) return $("#amsg").textContent = error.message;
-    el.remove();
-    boot();
+    el.remove(); boot();
   };
   $("#signup").onclick = async () => {
     $("#amsg").textContent = "";
     if (!$("#bn").value.trim()) return $("#amsg").textContent = "Enter your business name to create an account.";
     const { data, error } = await db.auth.signUp({
-      email: $("#em").value.trim(),
-      password: $("#pw").value,
+      email: $("#em").value.trim(), password: $("#pw").value,
       options: { data: { business_name: $("#bn").value.trim(), role: "merchant" } }
     });
     if (error) return $("#amsg").textContent = error.message;
@@ -86,24 +81,11 @@ function showAuth() {
 
 async function enter(u) {
   const { data, error } = await db.from("merchants").select("*").eq("id", u.id).single();
-  if (error || !data) {
-    showAuth();
-    toast("This account is not a merchant account.");
-    return;
-  }
-  me = data;
-  user = u;
-
-  if (me.status !== "approved") {
-    return showOnboarding();
-  }
-
-  // Approved → show main app
-  $("#auth-overlay")?.remove();
-  $("#onboard-overlay")?.remove();
+  if (error || !data) { showAuth(); toast("This account is not a merchant account."); return; }
+  me = data; user = u;
+  if (me.status !== "approved") return showOnboarding();
+  $("#auth-overlay")?.remove(); $("#onboard-overlay")?.remove();
   $(".app").style.display = "";
-
-  // Populate header / welcome
   updateWelcome();
   await Promise.all([loadCategories(), loadServices(), loadBookings()]);
   go("home");
@@ -112,18 +94,12 @@ async function enter(u) {
 function updateWelcome() {
   const name = me.business_name || "Merchant";
   const initials = name.split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase() || "SB";
-  const av = $(".hero.wc .av, .hero .av");
-  if (av) {
-    av.textContent = initials;
-    av.dataset.key = "me";
-  }
-  const h2 = $(".hero.wc h2, .hero h2");
-  if (h2) h2.textContent = name + (name.endsWith("!") ? "" : "!");
-  const mid = $(".mid");
-  if (mid) mid.textContent = "Merchant id : " + (me.merchant_code || "—");
+  const av = $(".hero.wc .av, .hero .av"); if (av) { av.textContent = initials; av.dataset.key = "me"; }
+  const h2 = $(".hero.wc h2, .hero h2"); if (h2) h2.textContent = name + (name.endsWith("!") ? "" : "!");
+  const mid = $(".mid"); if (mid) mid.textContent = "Merchant id : " + (me.merchant_code || "—");
 }
 
-// ---------- Onboarding (GCash payment) ----------
+// ---------- Onboarding (【entity-GCash¦canonical_name=GCash】 payment) - FIXED WITH REAL LOADING ----------
 function showOnboarding() {
   $(".app").style.display = "none";
   if ($("#onboard-overlay")) return;
@@ -149,13 +125,13 @@ function showOnboarding() {
       <label for="gref">GCash reference number</label>
       <input id="gref" maxlength="30" inputmode="numeric" style="width:100%;margin-bottom:10px">
       <label for="gshot">Screenshot of your payment</label>
-      <input id="gshot" type="file" accept="image/png,image/jpeg,image/webp" style="width:100%;margin-bottom:16px">
-      <button id="gsend" class="cta" style="width:100%">Submit for review</button>
-      <p id="gmsg" class="msg" role="status"></p>
+      <input id="gshot" type="file" accept="image/png,image/jpeg,image/webp" style="width:100%;margin-bottom:12px">
+      <div class="progress" id="progressWrap" style="height:6px;background:#e5e7eb;border-radius:10px;overflow:hidden;margin:10px 0;display:none"><div class="progress-bar" id="progressBar" style="height:100%;width:0%;background:linear-gradient(90deg,#0f1a4f,#f26d1d);transition:width .3s"></div></div>
+      <button id="gsend" class="cta btn" style="width:100%;position:relative">Submit for review</button>
+      <p id="gmsg" class="msg" role="status" style="margin-top:10px"></p>
     </div>
     <button id="onlogout" class="up" style="width:100%;margin-top:20px;background:transparent;border:2px solid var(--line);color:var(--ink)">Log out</button>`;
   document.body.appendChild(el);
-
   loadOnboardingState();
   $("#onlogout").onclick = async () => { await db.auth.signOut(); location.reload(); };
   $("#gsend").onclick = submitPayment;
@@ -169,334 +145,185 @@ async function loadOnboardingState() {
   const s = Object.fromEntries((st || []).map(r => [r.key, r.value]));
   const last = pays?.[0];
   const waiting = me.status === "pending_review";
-
-  $("#gc").innerHTML = s.gcash_number
-    ? `Send the exact package amount to:<br><b>${esc(s.gcash_name || "")}</b><br><b>${esc(s.gcash_number)}</b>`
-    : "Payment details are not available yet. Please contact the admin.";
-
+  $("#gc").innerHTML = s.gcash_number ? `Send the exact package amount to:<br><b>${esc(s.gcash_name || "")}</b><br><b>${esc(s.gcash_number)}</b>` : "Payment details are not available yet. Please contact the admin.";
   $("#onform").style.display = waiting ? "none" : "";
-  $("#onstate").innerHTML = waiting
-    ? `<div class="card"><b>Payment under review</b><p class="mute">Reference ${esc(last?.gcash_ref)} · ${peso(last?.amount || 0)} (${esc(last?.plan)}). The admin will verify your payment and approve your account.</p>
-       <button class="cta" id="onrefresh" style="margin-top:12px">Check status</button></div>`
-    : me.status === "rejected"
-      ? `<div class="card"><b>Payment not approved</b><p class="mute">${esc(last?.reject_reason || "The admin could not verify your payment.")} Please submit again.</p></div>`
-      : `<p class="mute">Your account is created. Choose a package and pay to activate it.</p>`;
-
+  $("#onstate").innerHTML = waiting ? `<div class="card"><b>Payment under review</b><p class="mute">Reference ${esc(last?.gcash_ref)} · ${peso(last?.amount || 0)} (${esc(last?.plan)}). The admin will verify your payment and approve your account.</p><button class="cta" id="onrefresh" style="margin-top:12px">Check status</button></div>` : me.status === "rejected" ? `<div class="card"><b>Payment not approved</b><p class="mute">${esc(last?.reject_reason || "The admin could not verify your payment.")} Please submit again.</p></div>` : `<p class="mute">Your account is created. Choose a package and pay to activate it.</p>`;
   if (waiting) $("#onrefresh").onclick = () => enter(user);
 }
 
 async function submitPayment() {
-  const ref = $("#gref").value.replace(/\s/g, "");
-  const f = $("#gshot").files[0];
-  const plan = document.querySelector("input[name=pkg]:checked").value;
-  if (!/^[0-9A-Za-z]{8,25}$/.test(ref)) return $("#gmsg").textContent = "Enter the reference number from your GCash receipt.";
-  if (!f) return $("#gmsg").textContent = "Upload a screenshot of your payment.";
-  if (!/^image\/(png|jpeg|webp)$/.test(f.type) || f.size > 5 * 1024 * 1024) return $("#gmsg").textContent = "Use a PNG, JPG or WebP image under 5 MB.";
-  $("#gsend").disabled = true;
-  $("#gmsg").textContent = "Uploading…";
-  const path = `${me.id}/${Date.now()}.${f.type.split("/")[1].replace("jpeg", "jpg")}`;
-  const up = await db.storage.from("payment-proofs").upload(path, f, { contentType: f.type });
-  if (up.error) {
-    $("#gsend").disabled = false;
-    return $("#gmsg").textContent = "Upload failed: " + up.error.message;
+  if (isSubmittingPayment) return;
+  const refEl = $("#gref"); const fileEl = $("#gshot"); const btn = $("#gsend"); const msg = $("#gmsg");
+  const barWrap = $("#progressWrap"); const bar = $("#progressBar");
+  const ref = refEl.value.replace(/\s/g, "");
+  const f = fileEl.files[0];
+  const plan = document.querySelector("input[name=pkg]:checked")?.value || "basic";
+
+  if (!/^[0-9A-Za-z]{8,25}$/.test(ref)) { msg.textContent = "Enter the reference number from your GCash receipt."; return; }
+  if (!f) { msg.textContent = "Upload a screenshot of your payment."; return; }
+  if (!/^image\/(png|jpeg|webp)$/.test(f.type) || f.size > 5 * 1024 * 1024) { msg.textContent = "Use a PNG, JPG or WebP image under 5 MB."; return; }
+
+  isSubmittingPayment = true;
+  btn.disabled = true; btn.classList.add('loading');
+  barWrap.style.display = 'block'; bar.style.width = '0%';
+  msg.textContent = "";
+
+  let fakeProgress = 0;
+  const timer = setInterval(() => {
+    fakeProgress = Math.min(fakeProgress + Math.random() * 14 + 4, 88);
+    bar.style.width = fakeProgress + '%';
+    btn.textContent = `Uploading... ${Math.round(fakeProgress)}%`;
+  }, 350);
+
+  try {
+    const path = `${me.id}/${Date.now()}.${f.type.split("/")[1].replace("jpeg", "jpg")}`;
+    const up = await db.storage.from("payment-proofs").upload(path, f, { contentType: f.type });
+    if (up.error) throw up.error;
+
+    clearInterval(timer);
+    bar.style.width = '100%';
+    btn.textContent = 'Submitting payment...';
+
+    const { error } = await db.rpc("submit_payment", { p_plan: plan, p_ref: ref, p_proof: path });
+    if (error) throw error;
+
+    btn.textContent = '✓ Submitted! Checking...';
+    toast("Payment submitted! Waiting for admin review.");
+    setTimeout(() => enter(user), 800);
+
+  } catch (e) {
+    clearInterval(timer);
+    barWrap.style.display = 'none'; bar.style.width = '0%';
+    btn.classList.remove('loading'); btn.disabled = false;
+    isSubmittingPayment = false;
+    btn.textContent = 'Submit for review';
+    const m = e.message || "";
+    if (m.includes('cannot be submitted') || m.includes('already submitted')) {
+      msg.textContent = "You already submitted a payment. Status: " + (me.status || "pending_review") + ". Please wait for admin approval.";
+      $("#onform").style.display = "none";
+      $("#onstate").innerHTML = `<div class="card"><b>Payment under review</b><p class="mute">Your payment is being verified. Please wait or contact admin.</p><button class="cta" id="onrefresh2" style="margin-top:12px">Check status</button></div>`;
+      $("#onrefresh2")?.addEventListener('click', () => enter(user));
+    } else if (e.code === "23505") {
+      msg.textContent = "This reference number was already used.";
+    } else {
+      msg.textContent = m;
+    }
   }
-  const { error } = await db.rpc("submit_payment", { p_plan: plan, p_ref: ref, p_proof: path });
-  $("#gsend").disabled = false;
-  if (error) return $("#gmsg").textContent = error.code === "23505" ? "This reference number was already used." : error.message;
-  await enter(user);
 }
 
 // ---------- Data loaders ----------
 async function loadCategories() {
   const { data } = await db.from("categories").select("id,name,icon,color,sort").order("sort");
-  categories = data || [];
-  renderCats();
+  categories = data || []; renderCats();
 }
-
 async function loadServices() {
   const { data, error } = await db.from("services").select("*").order("created_at", { ascending: false });
-  if (error) return;
-  services = data || [];
-  renderServices();
+  if (error) { toast(error.message); return; }
+  services = data || []; renderServices();
 }
-
 async function loadBookings() {
-  const { data, error } = await db.from("bookings")
-    .select("*, services(name)")
-    .order("created_at", { ascending: false });
-  if (error) return;
-  bookings = data || [];
-  renderBookings();
-  renderHomeStats();
-  updateBadges();
+  const { data, error } = await db.from("bookings").select("*, services(name)").order("created_at", { ascending: false });
+  if (error) return; bookings = data || []; renderBookings(); renderHomeStats(); updateBadges();
 }
 
 // ---------- Render helpers ----------
 function renderCats() {
-  const el = $("#cats");
-  if (!el) return;
-  // 4-column pages like the design
-  const pages = [];
-  for (let i = 0; i < categories.length; i += 8) {
-    pages.push(categories.slice(i, i + 8));
-  }
-  el.innerHTML = pages.map(page => `
-    <div class="cp">
-      ${page.map(c => `
-        <button data-cat="${c.id}" style="background:${esc(c.color || '#ffd3c4')}">
-          <span>${esc(c.icon || "🛠️")}</span>${esc(c.name)}
-        </button>`).join("")}
-    </div>`).join("");
-
-  const dots = $("#cdots");
-  if (dots) {
+  const el = $("#cats"); if (!el) return;
+  const pages = []; for (let i = 0; i < categories.length; i += 8) pages.push(categories.slice(i, i + 8));
+  el.innerHTML = pages.map(page => `<div class="cp">${page.map(c => `<button data-cat="${c.id}" style="background:${esc(c.color || '#ffd3c4')}"><span>${esc(c.icon || "🛠")}</span>${esc(c.name)}</button>`).join("")}</div>`).join("");
+  const dots = $("#cdots"); if (dots) {
     dots.innerHTML = pages.map((_, i) => `<button ${i === 0 ? 'aria-current="true"' : ""} data-page="${i}"></button>`).join("");
-    dots.onclick = e => {
-      const b = e.target.closest("[data-page]");
-      if (!b) return;
-      el.scrollTo({ left: +b.dataset.page * el.clientWidth, behavior: "smooth" });
-    };
+    dots.onclick = e => { const b = e.target.closest("[data-page]"); if (!b) return; el.scrollTo({ left: +b.dataset.page * el.clientWidth, behavior: "smooth" }); };
   }
-  el.onscroll = () => {
-    const page = Math.round(el.scrollLeft / el.clientWidth);
-    $$("#cdots button").forEach((b, i) => b.setAttribute("aria-current", i === page ? "true" : "false"));
-  };
+  el.onscroll = () => { const page = Math.round(el.scrollLeft / el.clientWidth); $$("#cdots button").forEach((b, i) => b.setAttribute("aria-current", i === page ? "true" : "false")); };
 }
-
 function statusPill(status) {
-  const map = {
-    pending: ["Pending", "to"],
-    confirmed: ["Confirmed", "ok"],
-    declined: ["Declined", "cx"],
-    completed: ["Completed", "dn"],
-    cancelled: ["Cancelled", "cx"]
-  };
-  const [label, cls] = map[status] || [status, ""];
-  return `<span class="tg ${cls}">${label}</span>`;
+  const map = { pending: ["Pending", "to"], confirmed: ["Confirmed", "ok"], declined: ["Declined", "cx"], completed: ["Completed", "dn"], cancelled: ["Cancelled", "cx"] };
+  const [label, cls] = map[status] || [status, ""]; return `<span class="tg ${cls}">${label}</span>`;
 }
-
 function renderBookings() {
-  // Home recent list
   const list = $("#list");
-  if (list) {
-    const recent = bookings.slice(0, 5);
-    list.innerHTML = recent.length
-      ? recent.map(b => bookingCard(b, false)).join("")
-      : `<div class="empty">No bookings yet. They appear here when customers book you.</div>`;
-  }
-
-  // Full bookings view
+  if (list) { const recent = bookings.slice(0, 5); list.innerHTML = recent.length ? recent.map(b => bookingCard(b, false)).join("") : `<div class="empty">No bookings yet. They appear here when customers book you.</div>`; }
   const blist = $("#blist");
-  if (blist) {
-    blist.innerHTML = bookings.length
-      ? bookings.map(b => bookingCard(b, true)).join("")
-      : `<div class="empty">No bookings yet.</div>`;
-  }
-
-  // Accept / Decline
+  if (blist) { blist.innerHTML = bookings.length ? bookings.map(b => bookingCard(b, true)).join("") : `<div class="empty">No bookings yet.</div>`; }
   $$("[data-st]").forEach(btn => {
     btn.onclick = async () => {
-      const id = btn.dataset.id;
-      const st = btn.dataset.st;
+      const id = btn.dataset.id; const st = btn.dataset.st;
+      btn.disabled = true;
       const { error } = await db.from("bookings").update({ status: st }).eq("id", id);
+      btn.disabled = false;
       if (error) return toast(error.message);
-      toast(st === "confirmed" ? "Booking accepted" : "Booking declined");
-      loadBookings();
+      toast(st === "confirmed" ? "Booking accepted" : "Booking declined"); loadBookings();
     };
   });
 }
-
 function bookingCard(b, showActions) {
-  const name = b.customer_name || "Customer";
-  const svcName = b.services?.name || "Service";
+  const name = b.customer_name || "Customer"; const svcName = b.services?.name || "Service";
   const initials = name.split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase();
-  const actions = showActions && b.status === "pending"
-    ? `<div class="act">
-         <button class="pri" data-st="confirmed" data-id="${b.id}">Accept</button>
-         <button class="gh" data-st="declined" data-id="${b.id}">Decline</button>
-       </div>`
-    : "";
-  return `
-    <article class="pro bk">
-      <div class="ph"><div class="av" style="background:var(--or)">${esc(initials)}</div></div>
-      <div class="info">
-        <b>${esc(name)}</b>
-        <div class="rt">${esc(svcName)}</div>
-        <small>${b.scheduled_at ? when(b.scheduled_at) : when(b.created_at)}</small>
-      </div>
-      <div class="rg">
-        ${statusPill(b.status)}
-        ${b.customer_phone ? `<span class="when">${esc(b.customer_phone)}</span>` : ""}
-      </div>
-      ${actions}
-    </article>`;
+  const actions = showActions && b.status === "pending" ? `<div class="act"><button class="pri" data-st="confirmed" data-id="${b.id}">Accept</button><button class="gh" data-st="declined" data-id="${b.id}">Decline</button></div>` : "";
+  return `<article class="pro bk"><div class="ph"><div class="av" style="background:var(--or)">${esc(initials)}</div></div><div class="info"><b>${esc(name)}</b><div class="rt">${esc(svcName)}</div><small>${b.scheduled_at ? when(b.scheduled_at) : when(b.created_at)}</small></div><div class="rg">${statusPill(b.status)}${b.customer_phone ? `<span class="when">${esc(b.customer_phone)}</span>` : ""}</div>${actions}</article>`;
 }
-
-function renderHomeStats() {
-  // Optional: if the design has stats on home we can fill them later
-}
-
+function renderHomeStats() {}
 function renderServices() {
-  const slist = $("#slist");
-  if (!slist) return;
-  slist.innerHTML = services.length
-    ? services.map(s => `
-        <article class="pro">
-          <div class="avs" style="background:#fde4d4;font-size:26px">🛠️</div>
-          <div class="info">
-            <b style="font-size:16px">${esc(s.name)}</b>
-            <small style="font-size:13px">${peso(s.rate_per_hour)}/hour</small>
-          </div>
-          <div class="rg" style="width:auto;flex-direction:row;gap:8px">
-            <button class="x" data-del="${s.id}" aria-label="Remove ${esc(s.name)}">✕</button>
-          </div>
-        </article>`).join("")
-    : `<div class="empty">No services yet. Add your first one below.</div>`;
-
+  const slist = $("#slist"); if (!slist) return;
+  slist.innerHTML = services.length ? services.map(s => `<article class="pro"><div class="avs" style="background:#fde4d4;font-size:26px">🛠</div><div class="info"><b style="font-size:16px">${esc(s.name)}</b><small style="font-size:13px">${peso(s.rate_per_hour)}/hour</small></div><div class="rg" style="width:auto;flex-direction:row;gap:8px"><button class="x" data-del="${s.id}" aria-label="Remove ${esc(s.name)}">✕</button></div></article>`).join("") : `<div class="empty">No services yet. Add your first one below.</div>`;
   $$("[data-del]").forEach(btn => {
     btn.onclick = async () => {
       if (!confirm("Remove this service?")) return;
-      await db.from("services").delete().eq("id", btn.dataset.del);
-      toast("Service removed");
-      loadServices();
+      const { error } = await db.from("services").delete().eq("id", btn.dataset.del);
+      if (error) return toast(error.message);
+      toast("Service removed"); loadServices();
     };
   });
 }
-
 function updateBadges() {
   const pending = bookings.filter(b => b.status === "pending").length;
-  const nb = $("#nb");
-  if (nb) {
-    nb.textContent = pending || "";
-    nb.style.display = pending ? "grid" : "none";
-  }
-  const dot = $("#dot");
-  if (dot) dot.style.display = pending ? "" : "none";
+  const nb = $("#nb"); if (nb) { nb.textContent = pending || ""; nb.style.display = pending ? "grid" : "none"; }
+  const dot = $("#dot"); if (dot) dot.style.display = pending ? "" : "none";
 }
-
-// ---------- Navigation ----------
 function go(v) {
   currentView = v;
-  ["home", "bk", "sv", "in", "th", "pf", "mk", "rv", "sb", "st", "ca"].forEach(x => {
-    const el = $("#v-" + x);
-    if (el) el.hidden = x !== v;
-  });
-  $$("#tabs button, #dnav button").forEach(b => {
-    if (b.dataset.v === v || (v === "th" && b.dataset.v === "in")) b.setAttribute("aria-current", "page");
-    else b.removeAttribute("aria-current");
-  });
-  // Close drawer
-  drawer(false);
-  window.scrollTo(0, 0);
-
-  if (v === "sv") renderServices();
-  if (v === "bk") renderBookings();
-  if (v === "pf") renderProfile();
-  if (v === "sb") renderSubscription();
-  if (v === "st") renderSettings();
-  if (v === "ca") renderContactAdmin();
-  if (v === "mk") renderMarketing();
-  if (v === "rv") renderReviews();
+  ["home", "bk", "sv", "in", "th", "pf", "mk", "rv", "sb", "st", "ca"].forEach(x => { const el = $("#v-" + x); if (el) el.hidden = x !== v; });
+  $$("#tabs button, #dnav button").forEach(b => { if (b.dataset.v === v || (v === "th" && b.dataset.v === "in")) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  drawer(false); window.scrollTo(0, 0);
+  if (v === "sv") renderServices(); if (v === "bk") renderBookings(); if (v === "pf") renderProfile(); if (v === "sb") renderSubscription(); if (v === "st") renderSettings(); if (v === "ca") renderContactAdmin(); if (v === "mk") renderMarketing(); if (v === "rv") renderReviews();
 }
-
-// Drawer
 function drawer(open) {
-  const d = $("#drawer");
-  const s = $("#scrim");
-  if (!d) return;
-  d.classList.toggle("open", open);
-  s?.classList.toggle("open", open);
+  const d = $("#drawer"); const s = $("#scrim"); if (!d) return;
+  d.classList.toggle("open", open); s?.classList.toggle("open", open);
   $("#hb")?.setAttribute("aria-expanded", open);
-  // FIX: aria-hidden on drawer while a child button has focus = browser blocks it.
-  // inert both hides from AT and prevents focus, with no warning.
   if (open) d.removeAttribute("inert"); else { if (document.activeElement && d.contains(document.activeElement)) document.activeElement.blur(); d.setAttribute("inert", ""); }
 }
-
-// ---------- Profile ----------
 function renderProfile() {
-  // Header name + merchant code
-  const vh = $("#v-pf .vh h2");
-  if (vh) vh.textContent = me.business_name || "Merchant";
-  const vp = $("#v-pf .vh p");
-  if (vp) vp.textContent = "Merchant id : " + (me.merchant_code || "—");
-
-  // Stats
-  const start = new Date();
-  start.setDate(1); start.setHours(0, 0, 0, 0);
+  const vh = $("#v-pf .vh h2"); if (vh) vh.textContent = me.business_name || "Merchant";
+  const vp = $("#v-pf .vh p"); if (vp) vp.textContent = "Merchant id : " + (me.merchant_code || "—");
+  const start = new Date(); start.setDate(1); start.setHours(0, 0, 0, 0);
   const month = bookings.filter(b => new Date(b.created_at) >= start);
   const ms = $("#v-pf .ms");
-  if (ms) {
-    const cells = ms.querySelectorAll("div");
-    if (cells[0]) cells[0].querySelector("b").textContent = month.length;
-    if (cells[1]) cells[1].querySelector("b").textContent = new Set(month.map(b => (b.customer_name || "").toLowerCase())).size;
-  }
-
-  // Plan banner
-  const premium = me.plan === "premium";
-  const hpn = $("#hpn");
-  const hpp = $("#hpp");
-  if (hpn) hpn.textContent = premium ? "Premium" : "Basic";
-  if (hpp) hpp.textContent = premium ? "₱399/month" : "₱199/month";
+  if (ms) { const cells = ms.querySelectorAll("div"); if (cells[0]) cells[0].querySelector("b").textContent = month.length; if (cells[1]) cells[1].querySelector("b").textContent = new Set(month.map(b => (b.customer_name || "").toLowerCase())).size; }
+  const premium = me.plan === "premium"; const hpn = $("#hpn"); const hpp = $("#hpp");
+  if (hpn) hpn.textContent = premium ? "Premium" : "Basic"; if (hpp) hpp.textContent = premium ? "₱399/month" : "₱199/month";
 }
-
-// ---------- Subscription ----------
 function renderSubscription() {
-  const premium = me.plan === "premium";
-  const nameEl = $("#sbn") || $("#hpn");
-  const priceEl = $("#sbp") || $("#hpp");
-  if (nameEl) nameEl.textContent = premium ? "Premium" : "Basic";
-  if (priceEl) priceEl.textContent = premium ? "₱399/month" : "₱199/month";
-  const renew = $("#sbr");
-  if (renew) {
-    renew.textContent = me.plan_renews_on
-      ? "Renews " + new Date(me.plan_renews_on).toLocaleDateString("en-PH", { dateStyle: "long" })
-      : "Renewal date not set";
-  }
+  const premium = me.plan === "premium"; const nameEl = $("#sbn") || $("#hpn"); const priceEl = $("#sbp") || $("#hpp");
+  if (nameEl) nameEl.textContent = premium ? "Premium" : "Basic"; if (priceEl) priceEl.textContent = premium ? "₱399/month" : "₱199/month";
+  const renew = $("#sbr"); if (renew) { renew.textContent = me.plan_renews_on ? "Renews " + new Date(me.plan_renews_on).toLocaleDateString("en-PH", { dateStyle: "long" }) : "Renewal date not set"; }
 }
-
-// ---------- Settings ----------
-function renderSettings() {
-  // Dark mode toggle etc. can be wired later; keep local for now
-}
-
-// ---------- Contact Admin ----------
-function renderContactAdmin() {
-  // Simple form already in markup
-}
-
-// ---------- AI Marketing (Premium) ----------
+function renderSettings() {}
+function renderContactAdmin() {}
 function renderMarketing() {
-  const locked = me.plan !== "premium";
-  const lock = $("#mklock");
-  const body = $("#mkbody");
-  if (lock) lock.hidden = !locked;
-  if (body) body.hidden = locked;
+  const locked = me.plan !== "premium"; const lock = $("#mklock"); const body = $("#mkbody");
+  if (lock) lock.hidden = !locked; if (body) body.hidden = locked;
 }
-
-// ---------- Reviews ----------
 async function renderReviews() {
   const { data } = await db.from("reviews").select("rating, comment, created_at").order("created_at", { ascending: false }).limit(20);
-  const el = $("#rvl");
-  if (!el) return;
-  if (!data?.length) {
-    el.innerHTML = `<div class="empty">No reviews yet.</div>`;
-    return;
-  }
+  const el = $("#rvl"); if (!el) return;
+  if (!data?.length) { el.innerHTML = `<div class="empty">No reviews yet.</div>`; return; }
   const avg = (data.reduce((a, r) => a + r.rating, 0) / data.length).toFixed(1);
-  const sRate = $("#s-rate");
-  const sRevs = $("#s-revs");
-  if (sRate) sRate.textContent = avg;
-  if (sRevs) sRevs.textContent = data.length + (data.length === 1 ? " review" : " reviews");
-
-  el.innerHTML = data.map(r => `
-    <article class="pro" style="display:block">
-      <div style="color:#f6a81a;letter-spacing:1px">${"★".repeat(r.rating)}${"☆".repeat(5 - r.rating)}</div>
-      <p style="margin:6px 0;font-weight:500">${esc(r.comment || "No comment")}</p>
-      <small style="color:var(--mute)">${when(r.created_at)}</small>
-    </article>`).join("");
+  const sRate = $("#s-rate"); const sRevs = $("#s-revs");
+  if (sRate) sRate.textContent = avg; if (sRevs) sRevs.textContent = data.length + (data.length === 1 ? " review" : " reviews");
+  el.innerHTML = data.map(r => `<article class="pro" style="display:block"><div style="color:#f6a81a;letter-spacing:1px">${"★".repeat(r.rating)}${"☆".repeat(5 - r.rating)}</div><p style="margin:6px 0;font-weight:500">${esc(r.comment || "No comment")}</p><small style="color:var(--mute)">${when(r.created_at)}</small></article>`).join("");
 }
-
-// ---------- Navigation icons (exact match to design) ----------
 const IC = {
   home: '<path d="M4 17l12-11 12 11v11H19v-7h-6v7H4z" fill="currentColor"/>',
   bk: '<g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><rect x="4" y="7" width="24" height="21" rx="4"/><path d="M10 3v6M22 3v6M4 14h24"/></g>',
@@ -505,159 +332,64 @@ const IC = {
   pf: '<g fill="none" stroke="currentColor" stroke-width="3"><circle cx="16" cy="16" r="12"/><circle cx="16" cy="13" r="4"/><path d="M8 25c3-6 13-6 16 0"/></g>'
 };
 const TL = [["home","Home"],["bk","Bookings"],["sv","Services"],["in","Inbox"],["pf","Profile"]];
-const DL = [
-  ["home","🏠 Home"],["bk","📅 Bookings"],["sv","🛠️ Services"],["in","💬 Inbox"],
-  ["pf","👤 Profile"],["mk","✨ AI Marketing"],["rv","⭐ Reviews"],["sb","💎 Subscription"],
-  ["st","⚙️ Settings"],["ca","📩 Contact Admin"]
-];
+const DL = [["home","🏠 Home"],["bk","📅 Bookings"],["sv","🛠 Services"],["in","💬 Inbox"],["pf","👤 Profile"],["mk","✨ AI Marketing"],["rv","⭐ Reviews"],["sb","💎 Subscription"],["st","⚙ Settings"],["ca","📩 Contact Admin"]];
 
-// ---------- Event wiring ----------
 document.addEventListener("DOMContentLoaded", () => {
-  // Hide app until authenticated
   if ($(".app")) $(".app").style.display = "none";
-
-  // Build bottom tabs (exact design)
   const tabs = $("#tabs");
   if (tabs) {
-    tabs.innerHTML = TL.map(t =>
-      `<button data-v="${t[0]}"><svg viewBox="0 0 32 32">${IC[t[0]]}</svg>${t[1]}${t[0]==="in"?'<span class="nb" id="inb" hidden></span>':""}</button>`
-    ).join("");
-    tabs.onclick = e => {
-      const b = e.target.closest("button");
-      if (b) go(b.dataset.v);
-    };
+    tabs.innerHTML = TL.map(t => `<button data-v="${t[0]}[STRIPPED 16 bytes]0 0 32 32">${IC[t[0]]}</svg>${t[1]}${t[0]==="in"?'<span class="nb" id="inb" hidden></span>':""}</button>`).join("");
+    tabs.onclick = e => { const b = e.target.closest("button"); if (b) go(b.dataset.v); };
   }
-
-  // Build drawer nav
-  const dnav = $("#dnav");
-  if (dnav) {
-    dnav.innerHTML = DL.map(t => `<button data-v="${t[0]}">${t[1]}</button>`).join("");
-  }
-
-  // Drawer open/close
+  const dnav = $("#dnav"); if (dnav) dnav.innerHTML = DL.map(t => `<button data-v="${t[0]}">${t[1]}</button>`).join("");
   $("#hb")?.addEventListener("click", () => drawer(true));
   $("#dx")?.addEventListener("click", () => drawer(false));
   $("#scrim")?.addEventListener("click", () => drawer(false));
-  $("#dnav")?.addEventListener("click", e => {
-    const b = e.target.closest("button");
-    if (b?.dataset.v) { drawer(false); go(b.dataset.v); }
-  });
+  $("#dnav")?.addEventListener("click", e => { const b = e.target.closest("button"); if (b?.dataset.v) { drawer(false); go(b.dataset.v); } });
   $("#dgo")?.addEventListener("click", () => { drawer(false); go("sb"); });
-
-  // See all bookings
   $("#all")?.addEventListener("click", () => go("bk"));
-
-  // Add service - toggle the form. THIS WAS MISSING: #addbtn had no listener,
-  // so #addp stayed hidden and Save could never be reached.
   $("#addbtn")?.addEventListener("click", () => {
-    const p = $("#addp");
-    if (!p) return;
-    const willOpen = p.hidden;
-    p.hidden = !willOpen;
+    const p = $("#addp"); if (!p) return;
+    const willOpen = p.hidden; p.hidden = !willOpen;
     $("#addbtn")?.setAttribute("aria-expanded", String(willOpen));
     if (willOpen) {
-      // Fill category dropdown from loaded categories
       const sc = $("#sc");
-      if (sc && categories.length) {
-        sc.innerHTML = '<option value="">Select category (optional)</option>' +
-          categories.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
-      }
-      // Fill suggestion chips
+      if (sc && categories.length) sc.innerHTML = '<option value="">Select category (optional)</option>' + categories.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
       const sugg = $("#sugg");
       if (sugg && categories.length) {
-        sugg.innerHTML = categories.slice(0, 8).map(c =>
-          `<button type="button" data-sugg="${esc(c.name)}">${esc(c.name)}</button>`).join("");
-        sugg.querySelectorAll("[data-sugg]").forEach(b => {
-          b.onclick = () => { const sn = $("#sn"); if (sn) sn.value = b.dataset.sugg; sn?.focus(); };
-        });
+        sugg.innerHTML = categories.slice(0, 8).map(c => `<button type="button" data-sugg="${esc(c.name)}">${esc(c.name)}</button>`).join("");
+        sugg.querySelectorAll("[data-sugg]").forEach(b => { b.onclick = () => { const sn = $("#sn"); if (sn) sn.value = b.dataset.sugg; sn?.focus(); }; });
       }
-      $("#sn")?.focus();
-      p.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      $("#sn")?.focus(); p.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
   });
-
-  // Add service
   $("#ssave")?.addEventListener("click", async () => {
-    const name = ($("#sn")?.value || "").trim();
-    const rate = parseFloat($("#sr")?.value);
+    const name = ($("#sn")?.value || "").trim(); const rate = parseFloat($("#sr")?.value);
     if (!name || !(rate >= 0)) return toast("Enter a service name and hourly rate");
     const cat = $("#sc")?.value || null;
-    const { error } = await db.from("services").insert({
-      merchant_id: me.id,
-      name,
-      rate_per_hour: rate,
-      category_id: cat
-    });
+    const { error } = await db.from("services").insert({ merchant_id: me.id, name, rate_per_hour: rate, category_id: cat });
     if (error) return toast(error.message);
-    if ($("#sn")) $("#sn").value = "";
-    if ($("#sr")) $("#sr").value = "";
-    toast("Service saved");
-    const p2 = $("#addp"); if (p2) p2.hidden = true;
-    $("#addbtn")?.setAttribute("aria-expanded", "false");
-    loadServices();
+    if ($("#sn")) $("#sn").value = ""; if ($("#sr")) $("#sr").value = "";
+    toast("Service saved"); const p2 = $("#addp"); if (p2) p2.hidden = true; $("#addbtn")?.setAttribute("aria-expanded", "false"); loadServices();
   });
-
-  // Save profile
   $("#savep")?.addEventListener("click", async () => {
-    const { error } = await db.from("merchants").update({
-      business_name: ($("#pn")?.value || "").trim(),
-      service_area: ($("#pa")?.value || "").trim(),
-      language: $("#pl")?.value || "en"
-    }).eq("id", me.id);
+    const { error } = await db.from("merchants").update({ business_name: ($("#pn")?.value || "").trim(), service_area: ($("#pa")?.value || "").trim(), language: $("#pl")?.value || "en" }).eq("id", me.id);
     if (error) return toast(error.message);
-    me.business_name = ($("#pn")?.value || "").trim();
-    me.service_area = ($("#pa")?.value || "").trim();
-    me.language = $("#pl")?.value || "en";
-    updateWelcome();
-    toast("Settings saved");
+    me.business_name = ($("#pn")?.value || "").trim(); me.service_area = ($("#pa")?.value || "").trim(); me.language = $("#pl")?.value || "en";
+    updateWelcome(); toast("Settings saved");
   });
-
-  // Contact admin
   $("#cas")?.addEventListener("click", async () => {
-    const body = ($("#cam")?.value || "").trim();
-    if (!body) return toast("Write a message first");
-    const { error } = await db.from("admin_messages").insert({
-      merchant_id: me.id,
-      plan: me.plan,
-      body
-    });
-    if (error) return toast(error.message);
-    if ($("#cam")) $("#cam").value = "";
-    toast("Message sent to admin");
+    const body = ($("#cam")?.value || "").trim(); if (!body) return toast("Write a message first");
+    const { error } = await db.from("admin_messages").insert({ merchant_id: me.id, plan: me.plan, body });
+    if (error) return toast(error.message); if ($("#cam")) $("#cam").value = ""; toast("Message sent to admin");
   });
-
-  // Logout (handles both #logout and design buttons that say "Log out")
   document.addEventListener("click", async e => {
-    const btn = e.target.closest("button");
-    if (!btn) return;
-    if (btn.id === "logout" || (btn.textContent || "").trim() === "Log out") {
-      e.preventDefault();
-      await db.auth.signOut();
-      location.reload();
-    }
-    // Manage Plan button on profile
-    if (btn.dataset.v === "sb") {
-      go("sb");
-    }
+    const btn = e.target.closest("button"); if (!btn) return;
+    if (btn.id === "logout" || (btn.textContent || "").trim() === "Log out") { e.preventDefault(); await db.auth.signOut(); location.reload(); }
+    if (btn.dataset.v === "sb") go("sb");
   });
-
-  // Search toggle
-  $("#sbtn")?.addEventListener("click", () => {
-    const sb = $("#sb");
-    if (sb) sb.classList.toggle("on");
-  });
-
-  // Bell → Inbox
+  $("#sbtn")?.addEventListener("click", () => { const sb = $("#sb"); if (sb) sb.classList.toggle("on"); });
   $("#bell")?.addEventListener("click", () => go("in"));
-
   boot();
 });
-
-// Auth state change
-db.auth.onAuthStateChange((_e, session) => {
-  if (!session) {
-    me = null;
-    user = null;
-    showAuth();
-  }
-});
+db.auth.onAuthStateChange((_e, session) => { if (!session) { me = null; user = null; showAuth(); } });

@@ -1217,3 +1217,36 @@ nav {
 :root[data-theme="dark"] { color-scheme: dark; }
 h2[tabindex="-1"]:focus { outline: none; }
 
+/* Add to /merchant/merchant.css or style tag */
+.btn.loading {
+  opacity: 0.7;
+  pointer-events: none;
+  position: relative;
+}
+.btn.loading::after {
+  content: "";
+  position: absolute;
+  width: 16px; height: 16px;
+  border: 2px solid #fff;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  right: 16px;
+  top: 50%;
+  margin-top: -8px;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.progress {
+  height: 6px;
+  background: #e5e7eb;
+  border-radius: 10px;
+  overflow: hidden;
+  margin: 10px 0;
+  display: none;
+}
+.progress-bar {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #0f1a4f, #f26d1d);
+  transition: width 0.3s ease;
+}
