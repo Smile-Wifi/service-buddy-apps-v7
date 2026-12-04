@@ -1,175 +1,285 @@
-const $ = id => document.getElementById(id);
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const peso = n => "₱" + Number(n).toLocaleString("en-PH");
-const say = (id, t, ok) => { $(id).textContent = t; $(id).className = "msg " + (t ? (ok ? "ok" : "err") : ""); };
+/* Customer App - FULL FIXED - Categories + Avatar + Profile Extras */
 const cfg = window.APP_CONFIG || {};
-if (!cfg.SUPABASE_URL) { document.body.innerHTML = "<p style='padding:24px'>Missing Supabase configuration. See README.</p>"; throw new Error("no config"); }
+if (!cfg.SUPABASE_URL) {
+  document.body.innerHTML = "<p style='padding:24px'>Missing config</p>";
+  throw new Error("no config");
+}
 const db = supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
-let user = null, cats = [], catFilter = null, picked = null;
 
-function go(tab) {
-  document.querySelectorAll("[data-tab]").forEach(s => s.classList.toggle("hide", s.dataset.tab !== tab));
-  document.querySelectorAll("[data-go]").forEach(b => b.setAttribute("aria-current", b.dataset.go === tab));
-  if (tab === "bookings") loadMine();
-  window.scrollTo(0, 0);
-}
-document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));
+let categories = [];
+let providers = [];
+let myBookings = [];
+let currentUser = null;
 
-async function loadCats() {
-  const { data } = await db.from("categories").select("*").order("sort");
-  cats = data || [];
-  $("cats").innerHTML = cats.length ? cats.map((c, i) => `<button class="tile c${i % 4}" data-cat="${c.id}"><span class="ico" aria-hidden="true">${window.sbIcon(c.name, c.icon)}</span>${esc(c.name)}</button>`).join("")
-    : '<div class="empty" style="grid-column:1/-1">No categories yet.</div>';
-  document.querySelectorAll("[data-cat]").forEach(b => b.onclick = () => { catFilter = b.dataset.cat; $("q").value = ""; go("find"); search(); });
-}
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-async function search() {
-  const q = $("q").value.trim().replace(/[,()%*]/g, " ");
-  let req = db.from("provider_listings").select("*").order("avg_rating", { ascending: false, nullsFirst: false }).limit(50);
-  if (catFilter) req = req.eq("category_id", catFilter);
-  if (q) req = req.or(`service_name.ilike.%${q}%,business_name.ilike.%${q}%`);
-  const { data, error } = await req;
-  const chip = $("chip"), cat = cats.find(c => c.id === catFilter);
-  chip.classList.toggle("hide", !cat);
-  if (cat) { chip.innerHTML = `${esc(cat.icon)} ${esc(cat.name)} <button aria-label="Clear category">✕</button>`; chip.querySelector("button").onclick = () => { catFilter = null; search(); }; }
-  if (error) return $("results").innerHTML = '<div class="empty">Could not load providers. Check your connection and try again.</div>';
-  $("results").innerHTML = data.length ? data.map(p => `<div class="card"><div class="row"><div><b>${esc(p.service_name)}</b><div class="mute">${esc(p.business_name)}${p.service_area ? " · " + esc(p.service_area) : ""}</div>
-    <div class="mute">${p.avg_rating ? "★ " + p.avg_rating + " (" + p.review_count + ")" : "New provider"}</div></div>
-    <div style="text-align:right"><div class="rate">${peso(p.rate_per_hour)}/hr</div><button class="btn sm" style="margin-top:6px" data-book="${p.service_id}">Book</button></div></div></div>`).join("")
-    : '<div class="empty">No providers found yet. Try another search or category.</div>';
-  window.__listings = data;
-  document.querySelectorAll("[data-book]").forEach(b => b.onclick = () => startBooking(window.__listings.find(p => p.service_id === b.dataset.book)));
-}
-$("hsearch").onsubmit = e => { e.preventDefault(); catFilter = null; $("q").value = $("hq").value; go("find"); search(); };
-$("fsearch").onsubmit = e => { e.preventDefault(); search(); };
-
-function startBooking(p) {
-  picked = p;
-  if (!user) return $("auth").showModal();
-  $("btitle").textContent = "Book " + p.service_name;
-  $("bsub").textContent = p.business_name + " · " + peso(p.rate_per_hour) + "/hr";
-  $("bn").value = $("bn").value || user.user_metadata?.full_name || "";
-  const t = new Date(Date.now() + 36e5 - new Date().getTimezoneOffset() * 6e4); $("bd").min = t.toISOString().slice(0, 16);
-  say("bmsg", ""); $("book").showModal();
-}
-$("bcancel").onclick = () => $("book").close();
-$("bform").onsubmit = async e => {
-  e.preventDefault(); $("bsend").disabled = true; say("bmsg", "");
-  const { error } = await db.from("bookings").insert({
-    merchant_id: picked.merchant_id, service_id: picked.service_id, customer_id: user.id, customer_name: $("bn").value.trim(),
-    customer_phone: $("bp").value.trim(), address: $("ba").value.trim(), notes: $("bo").value.trim() || null, scheduled_at: new Date($("bd").value).toISOString()
-  });
-  $("bsend").disabled = false;
-  if (error) return say("bmsg", "Could not send your request: " + error.message);
-  $("book").close(); $("bo").value = ""; go("bookings");
-};
-
-const label = { pending: "Waiting for provider", confirmed: "Confirmed", declined: "Declined", completed: "Completed", cancelled: "Cancelled" };
-async function loadMine() {
-  $("logout").classList.toggle("hide", !user);
-  if (!user) return $("mine").innerHTML = '<div class="empty">Log in to see your bookings.<br><br><button class="btn" id="li">Log in</button></div>', $("li").onclick = () => { picked = null; $("auth").showModal(); };
-  const { data, error } = await db.from("bookings").select("*").eq("customer_id", user.id).order("created_at", { ascending: false });
-  if (error) return $("mine").innerHTML = '<div class="empty">Could not load your bookings.</div>';
-  if (!data.length) return $("mine").innerHTML = '<div class="empty">No bookings yet. Find a pro and book your first service.</div>';
-  const { data: info } = await db.from("provider_listings").select("service_id,service_name,business_name").in("service_id", data.map(b => b.service_id).filter(Boolean));
-  const map = Object.fromEntries((info || []).map(i => [i.service_id, i]));
-  $("mine").innerHTML = data.map(b => { const i = map[b.service_id];
-    return `<div class="card"><div class="row"><div><b>${esc(i?.service_name || "Service no longer listed")}</b><div class="mute">${esc(i?.business_name || "")}</div>
-    <div class="mute">${b.scheduled_at ? new Date(b.scheduled_at).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" }) : ""}</div></div><span class="pill ${b.status}">${label[b.status]}</span></div>
-    ${b.status === "pending" ? `<button class="btn ghost sm" style="margin-top:10px" data-cancel="${b.id}">Cancel request</button>` : ""}</div>`; }).join("");
-  document.querySelectorAll("[data-cancel]").forEach(b => b.onclick = async () => { await db.from("bookings").update({ status: "cancelled" }).eq("id", b.dataset.cancel); loadMine(); });
+async function bootCustomer() {
+  const { data: { session } } = await db.auth.getSession();
+  currentUser = session?.user || null;
+  updateAuthUI();
+  await Promise.all([loadCategories(), loadProviders()]);
+  loadMyBookings();
+  initCustomerProfile();
 }
 
-async function auth(mode) {
-  say("amsg", "");
-  const email = $("ae").value.trim(), password = $("ap").value;
-  if (!email || password.length < 8) return say("amsg", "Enter your email and a password of at least 8 characters.");
-  const res = mode === "up" ? await db.auth.signUp({ email, password, options: { data: { full_name: $("an").value.trim() } } }) : await db.auth.signInWithPassword({ email, password });
-  if (res.error) return say("amsg", res.error.message);
-  if (!res.data.session) return say("amsg", "Check your email to confirm your account, then log in.", true);
-  $("auth").close();
+function updateAuthUI() {
+  const name = currentUser ? (currentUser.user_metadata?.full_name || currentUser.email?.split('@')[0] || "User") : "Guest";
+  const mail = currentUser ? currentUser.email : "Log in to manage bookings";
+  const initials = name.split(/\s+/).map(w=>w[0]).join("").slice(0,2).toUpperCase() || "G";
+  ['hName','pName','dName'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = name; });
+  ['hAv','pAv','dAv'].forEach(id => { const el = document.getElementById(id); if (el && !el.querySelector('img')) el.textContent = initials; });
+  const pMail = document.getElementById('pMail');
+  if (pMail) pMail.textContent = mail;
+  const dSub = document.getElementById('dSub');
+  if (dSub) dSub.textContent = currentUser ? mail : "Welcome to Service Buddy AI";
+  const logoutBtn = document.getElementById('logout');
+  if (logoutBtn) logoutBtn.classList.toggle('hide', !currentUser);
+  const pAuth = document.getElementById('pAuth');
+  if (pAuth) pAuth.textContent = currentUser ? "Log out" : "Log in / Sign up";
 }
-$("asignin").onclick = e => { e.preventDefault(); auth("in"); };
-$("asignup").onclick = () => auth("up");
-$("aclose").onclick = () => $("auth").close();
-$("aform").onsubmit = e => e.preventDefault();
-$("logout").onclick = () => db.auth.signOut();
 
-db.auth.onAuthStateChange((_e, session) => {
-  const was = user; user = session?.user || null;
-  if (user && !was && picked) startBooking(picked);
-  if (document.querySelector('[data-tab="bookings"]:not(.hide)')) loadMine();
-});
-
-let deferred = null;
-addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferred = e; $("install").classList.remove("hide"); });
-$("install").onclick = async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice; deferred = null; $("install").classList.add("hide"); };
-
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
-db.auth.getSession().then(({ data }) => { user = data.session?.user || null; });
-loadCats(); search();
-
-/* 2-column category slider */
-function scrollCategories(dir) {
-  const el = document.getElementById("cats");
-  if (!el) return;
-  el.scrollBy({ left: dir * el.clientWidth, behavior: "smooth" });
-}
-function updateCatDots() {
-  const el = document.getElementById("cats");
-  const dots = document.getElementById("catDots");
-  if (!el || !dots) return;
-  const pages = Math.max(1, Math.ceil(el.scrollWidth / el.clientWidth));
-  const cur = Math.round(el.scrollLeft / el.clientWidth);
-  dots.innerHTML = Array.from({ length: pages }, (_, i) => `<button type="button" class="${i === cur ? "active" : ""}" aria-label="Go to page ${i + 1}"></button>`).join("");
-  dots.querySelectorAll("button").forEach((b, i) => b.onclick = () => el.scrollTo({ left: i * el.clientWidth, behavior: "smooth" }));
-}
-document.addEventListener("DOMContentLoaded", () => {
-  const el = document.getElementById("cats");
-  if (el) {
-    el.addEventListener("scroll", updateCatDots, { passive: true });
-    window.addEventListener("resize", updateCatDots);
-    // dots need a tick after categories load
-    setTimeout(updateCatDots, 300);
-    setTimeout(updateCatDots, 1000);
+async function loadCategories() {
+  const { data, error } = await db.from('categories').select('id,name,icon,color,sort').order('sort');
+  if (error) { console.error('categories', error); return; }
+  categories = data || [];
+  const catsEl = document.getElementById('cats');
+  const dotsEl = document.getElementById('catDots');
+  if (!catsEl) return;
+  if (!categories.length) { catsEl.innerHTML = '<div class="empty">No categories</div>'; return; }
+  const pages = [];
+  for (let i=0;i<categories.length;i+=8) pages.push(categories.slice(i,i+8));
+  catsEl.innerHTML = pages.map(page => `
+    <div class="cp" style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;min-width:100%;scroll-snap-align:start">
+      ${page.map(c => `
+        <button data-cat="${c.id}" style="background:${esc(c.color||'#ffe4cc')};border-radius:16px;padding:12px 4px;display:flex;flex-direction:column;align-items:center;gap:6px;font-weight:800;font-size:11.5px;border:2.5px solid transparent">
+          <span style="font-size:28px">${esc(c.icon||'🛠')}</span>${esc(c.name)}
+        </button>
+      `).join('')}
+    </div>
+  `).join('');
+  if (dotsEl) {
+    dotsEl.innerHTML = pages.map((_,i) => `<button data-page="${i}" style="width:7px;height:7px;border-radius:50%;background:${i===0?'var(--or)':'var(--line)'};border:0"></button>`).join('');
+    dotsEl.onclick = e => { const b = e.target.closest('[data-page]'); if (!b) return; catsEl.scrollTo({ left: +b.dataset.page * catsEl.clientWidth, behavior: 'smooth' }); };
   }
+  catsEl.querySelectorAll('[data-cat]').forEach(btn => {
+    btn.onclick = () => { document.querySelector('[data-go="find"]')?.click(); document.getElementById('q').value = categories.find(c=>c.id===btn.dataset.cat)?.name || ''; filterProviders(); };
+  });
+}
+
+async function loadProviders() {
+  const { data, error } = await db.from('provider_listings').select('*').limit(100);
+  if (error) { console.error(error); return; }
+  providers = data || [];
+  renderRecent();
+  renderResults(providers);
+}
+
+function renderRecent() {
+  const el = document.getElementById('recent');
+  if (!el) return;
+  const recent = providers.slice(0,5);
+  el.innerHTML = recent.length ? recent.map(p => providerCard(p)).join('') : '<div class="empty">No providers yet</div>';
+}
+
+function renderResults(list) {
+  const el = document.getElementById('results');
+  if (!el) return;
+  el.innerHTML = list.length ? list.map(p => providerCard(p)).join('') : '<div class="empty">No services found</div>';
+  el.querySelectorAll('[data-book]').forEach(b => b.onclick = () => openBook(b.dataset.book));
+}
+
+function providerCard(p) {
+  const name = p.business_name || p.merchant_name || 'Provider';
+  const initials = name.split(/\s+/).map(w=>w[0]).join('').slice(0,2).toUpperCase();
+  const rate = p.rate_per_hour || p.min_rate || 0;
+  const avatar = p.photo_url ? `<img src="${esc(p.photo_url)}" style="width:100%;height:100%;object-fit:cover">` : esc(initials);
+  return `
+  <article class="pro" style="background:var(--card);border-radius:20px;padding:14px;display:flex;gap:14px;align-items:center;box-shadow:var(--shadow);margin-bottom:12px">
+    <div class="av" style="width:68px;height:68px;border-radius:18px;background:var(--or);display:grid;place-items:center;color:#fff;font-weight:800;font-size:22px;overflow:hidden">${avatar}</div>
+    <div class="info" style="flex:1;min-width:0">
+      <b style="font-size:16px">${esc(name)}</b>
+      <div style="font-weight:700;font-size:13px;margin:2px 0">${esc(p.service_name || p.name || 'Service')}</div>
+      <small style="color:var(--mute);font-size:12.5px">${esc(p.service_area || p.category_name || '')}</small>
+    </div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:6px;width:118px">
+      <div style="width:100%;text-align:center;color:#fff;font-weight:800;font-size:17px;border-radius:10px;padding:8px 4px;background:var(--or)">₱${Number(rate).toLocaleString()}<small style="font-size:12px">/hr</small></div>
+      <button data-book="${p.merchant_id || p.id}" style="width:100%;background:var(--navy);color:#fff;font-weight:800;border-radius:99px;padding:6px 10px;font-size:12px">Book</button>
+    </div>
+  </article>`;
+}
+
+function filterProviders() {
+  const q = (document.getElementById('q')?.value || '').toLowerCase();
+  const filtered = providers.filter(p => {
+    const hay = `${p.business_name} ${p.service_name} ${p.category_name} ${p.service_area}`.toLowerCase();
+    return !q || hay.includes(q);
+  });
+  renderResults(filtered);
+}
+
+function openBook(merchantId) {
+  const provider = providers.find(p => (p.merchant_id || p.id) == merchantId);
+  if (!provider) return;
+  if (!currentUser) { document.getElementById('auth')?.showModal(); return; }
+  const dlg = document.getElementById('book');
+  document.getElementById('btitle').textContent = `Book ${provider.business_name || 'Provider'}`;
+  document.getElementById('bsub').textContent = `${provider.service_name || 'Service'} · ₱${provider.rate_per_hour || 0}/hr`;
+  dlg.dataset.merchant = provider.merchant_id || provider.id;
+  dlg.dataset.service = provider.service_id || provider.id;
+  dlg.showModal();
+}
+
+async function loadMyBookings() {
+  if (!currentUser) { const el = document.getElementById('mine'); if (el) el.innerHTML = '<div class="empty">Log in to see bookings</div>'; return; }
+  const { data } = await db.from('bookings').select('*, services(name)').eq('customer_id', currentUser.id).order('created_at', { ascending: false });
+  myBookings = data || [];
+  const el = document.getElementById('mine');
+  if (!el) return;
+  el.innerHTML = myBookings.length ? myBookings.map(b => `
+    <article class="pro"><div class="info"><b>${esc(b.services?.name || 'Service')}</b><small>${new Date(b.created_at).toLocaleString()}</small><div><span class="tg ${b.status==='pending'?'to':b.status==='confirmed'?'ok':'dn'}">${esc(b.status)}</span></div></div></article>
+  `).join('') : '<div class="empty">No bookings yet</div>';
+}
+
+// PROFILE WITH PHOTO + EXTRA FIELDS
+async function initCustomerProfile() {
+  const { data: { user } } = await db.auth.getUser();
+  if (!user) return;
+  // Load avatar
+  const { data: profile } = await db.from('customer_profiles').select('*').eq('id', user.id).single();
+  const avatarPath = `${user.id}/avatar.jpg`;
+  const { data: urlData } = db.storage.from('avatars').getPublicUrl(avatarPath);
+  let avatarUrl = profile?.photo_url || urlData.publicUrl;
+  
+  // Try to show if exists
+  const testImg = new Image();
+  testImg.onload = () => setAvatars(avatarUrl + '?t=' + Date.now());
+  testImg.src = avatarUrl;
+
+  function setAvatars(url) {
+    ['hAv','pAv','dAv'].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.innerHTML = `<img src="${url}" style="width:100%;height:100%;object-fit:cover;border-radius:16px" alt="">`;
+    });
+  }
+
+  const avs = [document.getElementById('pAv'), document.getElementById('hAv')].filter(Boolean);
+  avs.forEach(av => {
+    av.style.cursor = 'pointer';
+    av.title = 'Click to change photo';
+    av.onclick = () => uploadAvatar(user.id, setAvatars);
+  });
+
+  // Extra profile section
+  const profileSection = document.querySelector('[data-tab="profile"]');
+  if (profileSection && !document.getElementById('extraProfile')) {
+    const extra = document.createElement('div');
+    extra.id = 'extraProfile';
+    extra.className = 'card';
+    extra.style.cssText = 'margin-top:12px;padding:16px;background:var(--card);border-radius:16px;box-shadow:var(--shadow)';
+    extra.innerHTML = `
+      <h4 style="margin:0 0 12px;font-weight:800">My Information</h4>
+      <label style="display:block;margin:8px 0 4px;font-weight:600;font-size:13px">Phone</label>
+      <input id="custPhone" placeholder="09xx xxx xxxx" style="width:100%;padding:10px;border:2px solid var(--line);border-radius:10px">
+      <label style="display:block;margin:8px 0 4px;font-weight:600;font-size:13px">Address</label>
+      <input id="custAddr" placeholder="Your address" style="width:100%;padding:10px;border:2px solid var(--line);border-radius:10px">
+      <label style="display:block;margin:8px 0 4px;font-weight:600;font-size:13px">Bio</label>
+      <textarea id="custBio" placeholder="About you..." rows="2" style="width:100%;padding:10px;border:2px solid var(--line);border-radius:10px;resize:none"></textarea>
+      <button id="saveCustProfile" class="btn" style="width:100%;margin-top:12px;padding:12px;background:var(--or);color:#fff;border-radius:12px;font-weight:800">Save Profile</button>
+      <p id="custMsg" style="font-size:13px;margin:8px 0 0"></p>
+    `;
+    profileSection.appendChild(extra);
+    const p = profile || {};
+    document.getElementById('custPhone').value = p.phone || '';
+    document.getElementById('custAddr').value = p.address || '';
+    document.getElementById('custBio').value = p.bio || '';
+    document.getElementById('saveCustProfile').onclick = async () => {
+      const btn = document.getElementById('saveCustProfile');
+      btn.textContent = 'Saving...'; btn.disabled = true;
+      const { error } = await db.from('customer_profiles').upsert({
+        id: user.id, phone: document.getElementById('custPhone').value,
+        address: document.getElementById('custAddr').value, bio: document.getElementById('custBio').value
+      });
+      btn.textContent = 'Save Profile'; btn.disabled = false;
+      const msg = document.getElementById('custMsg');
+      if (error) msg.textContent = error.message; else { msg.textContent = '✓ Saved!'; setTimeout(()=>msg.textContent='',2000); }
+    };
+  }
+}
+
+async function uploadAvatar(userId, onSuccess) {
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = 'image/png,image/jpeg,image/webp';
+  input.onchange = async () => {
+    const file = input.files[0]; if (!file) return;
+    if (file.size > 5*1024*1024) return alert('Under 5MB only');
+    const path = `${userId}/avatar.jpg`;
+    document.querySelectorAll('#pAv,#hAv,#dAv').forEach(el => { if (el) el.style.opacity = '0.5'; });
+    const { error } = await db.storage.from('avatars').upload(path, file, { upsert: true, contentType: file.type });
+    document.querySelectorAll('#pAv,#hAv,#dAv').forEach(el => { if (el) el.style.opacity = '1'; });
+    if (error) return alert('Upload failed: ' + error.message);
+    const { data } = db.storage.from('avatars').getPublicUrl(path);
+    const url = data.publicUrl;
+    await db.from('customer_profiles').upsert({ id: userId, photo_url: url });
+    await db.from('merchants').update({ photo_url: url }).eq('id', userId);
+    onSuccess(url + '?t=' + Date.now());
+    alert('✓ Photo updated!');
+  };
+  input.click();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  bootCustomer();
+  const hq = document.getElementById('hq');
+  const q = document.getElementById('q');
+  const hsearch = document.getElementById('hsearch');
+  const fsearch = document.getElementById('fsearch');
+  if (hsearch) hsearch.addEventListener('submit', e => { e.preventDefault(); const v = hq?.value || ''; if (q) q.value = v; document.querySelector('[data-go="find"]')?.click(); filterProviders(); });
+  if (fsearch) fsearch.addEventListener('submit', e => { e.preventDefault(); filterProviders(); });
+  q?.addEventListener('input', filterProviders);
+  
+  // Booking form
+  document.getElementById('bcancel')?.addEventListener('click', () => document.getElementById('book').close());
+  document.getElementById('bform')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const dlg = document.getElementById('book');
+    const btn = document.getElementById('bsend');
+    btn.textContent = 'Sending...'; btn.disabled = true;
+    const { error } = await db.from('bookings').insert({
+      merchant_id: dlg.dataset.merchant,
+      service_id: dlg.dataset.service,
+      customer_id: currentUser.id,
+      customer_name: document.getElementById('bn').value,
+      customer_phone: document.getElementById('bp').value,
+      scheduled_at: document.getElementById('bd').value,
+      address: document.getElementById('ba').value,
+      notes: document.getElementById('bo').value,
+      status: 'pending'
+    });
+    btn.textContent = 'Send booking request'; btn.disabled = false;
+    if (error) document.getElementById('bmsg').textContent = error.message;
+    else { dlg.close(); alert('Booking sent!'); loadMyBookings(); }
+  });
+  
+  // Auth
+  document.getElementById('pAuth')?.addEventListener('click', () => {
+    if (currentUser) { db.auth.signOut().then(()=>location.reload()); }
+    else document.getElementById('auth')?.showModal();
+  });
+  document.getElementById('logout')?.addEventListener('click', async () => { await db.auth.signOut(); location.reload(); });
+  document.getElementById('drawerLogin')?.addEventListener('click', e => { e.preventDefault(); if (currentUser) { db.auth.signOut().then(()=>location.reload()); } else document.getElementById('auth')?.showModal(); });
+  document.getElementById('aclose')?.addEventListener('click', () => document.getElementById('auth').close());
+  document.getElementById('asignin')?.addEventListener('click', async e => {
+    e.preventDefault();
+    const { error } = await db.auth.signInWithPassword({ email: document.getElementById('ae').value, password: document.getElementById('ap').value });
+    if (error) document.getElementById('amsg').textContent = error.message; else { document.getElementById('auth').close(); bootCustomer(); }
+  });
+  document.getElementById('asignup')?.addEventListener('click', async e => {
+    e.preventDefault();
+    const { data, error } = await db.auth.signUp({ email: document.getElementById('ae').value, password: document.getElementById('ap').value, options: { data: { full_name: document.getElementById('an').value } } });
+    if (error) document.getElementById('amsg').textContent = error.message; else { if (data.session) { document.getElementById('auth').close(); bootCustomer(); } else document.getElementById('amsg').textContent = "Check email to confirm"; }
+  });
 });
 
-
-/* ---- v4 UI: identity (avatar/name), Recent Bookings, Profile tab ---- */
-const initials = n => String(n || "G").trim().split(/\s+/).slice(0, 2).map(w => w[0]).join("").toUpperCase() || "G";
-function renderIdentity() {
-  const name = user ? (user.user_metadata?.full_name || user.email.split("@")[0]) : "Guest";
-  const pic = user?.user_metadata?.avatar_url;
-  window.sbUser = user;
-  ["hAv", "pAv", "dAv"].forEach(id => { const el = $(id); el.style.backgroundImage = pic ? `url("${pic.replace(/"/g, "")}")` : ""; el.textContent = pic ? "" : initials(name); });
-  $("hName").textContent = name; $("dName").textContent = name; $("pName").textContent = name;
-  $("dSub").textContent = user ? user.email : "Welcome to Service Buddy AI";
-  $("pMail").textContent = user ? user.email : "Log in to manage your bookings";
-  $("pAuth").textContent = user ? "Log out" : "Log in / Sign up";
-  $("drawerLoginTxt").textContent = user ? "Log out" : "Log in / Sign up";
-}
-$("pAuth").onclick = () => user ? db.auth.signOut() : $("auth").showModal();
-
-async function loadRecent() {
-  const box = $("recent");
-  if (!user) return box.innerHTML = '<div class="card"><div class="empty" style="padding:8px">Log in to see your recent bookings.<br><br><button class="btn sm" id="rli">Log in</button></div></div>', $("rli").onclick = () => $("auth").showModal();
-  const { data } = await db.from("bookings").select("*").eq("customer_id", user.id).order("created_at", { ascending: false }).limit(1);
-  if (!data || !data.length) return box.innerHTML = '<div class="card"><div class="empty" style="padding:8px">No bookings yet.<br><br><button class="btn sm" data-go="find">Find a pro</button></div></div>', box.querySelector("[data-go]").onclick = () => go("find");
-  const b = data[0];
-  const { data: info } = await db.from("provider_listings").select("service_name,business_name,service_area").eq("service_id", b.service_id).limit(1);
-  const i = (info && info[0]) || {};
-  const when = b.scheduled_at ? new Date(b.scheduled_at).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" }) : "";
-  box.innerHTML = `<article class="book"><div class="row"><span class="av sq" aria-hidden="true">${esc(initials(i.business_name || "S"))}</span>
-    <div class="info"><b>${esc(i.service_name || "Service no longer listed")}</b><small>${esc(i.business_name || "")}${i.service_area ? " • " + esc(i.service_area) : ""}</small></div>
-    <div class="status"><span class="pill ${esc(b.status)}">${esc(label[b.status] || b.status)}</span><small>${esc(when)}</small></div></div>
-    <div class="btns"><button class="btn-ok" id="rDetails">View details</button>${b.status === "pending" ? '<button class="btn-no" id="rCancel">Cancel</button>' : '<button class="btn-no" id="rAgain">Book again</button>'}</div></article>`;
-  $("rDetails").onclick = () => go("bookings");
-  if ($("rCancel")) $("rCancel").onclick = async () => { await db.from("bookings").update({ status: "cancelled" }).eq("id", b.id); loadRecent(); };
-  if ($("rAgain")) $("rAgain").onclick = () => go("find");
-}
-const _go = go;
-go = tab => { _go(tab); if (tab === "home") loadRecent(); };
-db.auth.onAuthStateChange((_e, session) => { user = session?.user || null; renderIdentity(); loadRecent(); });
-db.auth.getSession().then(({ data }) => { user = data.session?.user || null; renderIdentity(); loadRecent(); });
-renderIdentity();
+db.auth.onAuthStateChange(() => { setTimeout(()=>{ bootCustomer(); }, 500); });

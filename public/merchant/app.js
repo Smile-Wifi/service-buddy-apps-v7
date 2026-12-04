@@ -1,4 +1,4 @@
-/* Service Buddy AI – Merchant (exact UI from design, live Supabase) - FIXED */
+/* Service Buddy AI – Merchant - FULL FIXED - Real Loading + Avatar */
 const $ = s => document.querySelector(s);
 const $$ = s => document.querySelectorAll(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -7,7 +7,7 @@ const when = d => d ? new Date(d).toLocaleString("en-PH", { dateStyle: "medium",
 
 const cfg = window.APP_CONFIG || {};
 if (!cfg.SUPABASE_URL) {
-  document.body.innerHTML = "<p style='padding:24px'>Missing Supabase configuration. See README.</p>";
+  document.body.innerHTML = "<p style='padding:24px'>Missing Supabase configuration.</p>";
   throw new Error("no config");
 }
 const db = supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
@@ -28,7 +28,7 @@ function toast(m) {
   t.classList.remove("ut");
   t.classList.add("show");
   clearTimeout(tt);
-  tt = setTimeout(() => t.classList.remove("show"), 2200);
+  tt = setTimeout(() => t.classList.remove("show"), 2500);
 }
 
 async function boot() {
@@ -45,43 +45,34 @@ function showAuth() {
   el.style.cssText = "position:fixed;inset:0;background:var(--bg);z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;max-width:440px;margin:0 auto";
   el.innerHTML = `
     <div style="width:100%;max-width:360px">
-      <h1 style="font-size:2rem;font-weight:800;margin:0 0 4px;letter-spacing:-.03em">Service Buddy AI</h1>
-      <p class="mute" style="margin:0 0 24px">Merchant dashboard · Find. Book. Grow.</p>
-      <label for="em">Email</label>
-      <input id="em" type="email" autocomplete="email" style="width:100%;margin-bottom:12px">
-      <label for="pw">Password</label>
-      <input id="pw" type="password" autocomplete="current-password" minlength="8" style="width:100%;margin-bottom:12px">
-      <label for="bn">Business name (sign up only)</label>
-      <input id="bn" autocomplete="organization" style="width:100%;margin-bottom:16px">
-      <div style="display:flex;gap:10px;margin-bottom:12px">
+      <h1 style="font-size:2rem;font-weight:800;margin:0 0 4px">Service Buddy AI</h1>
+      <p class="mute" style="margin:0 0 24px">Merchant dashboard</p>
+      <input id="em" type="email" placeholder="Email" style="width:100%;margin-bottom:12px;padding:12px;border-radius:12px;border:2px solid var(--line)">
+      <input id="pw" type="password" placeholder="Password" style="width:100%;margin-bottom:12px;padding:12px;border-radius:12px;border:2px solid var(--line)">
+      <input id="bn" placeholder="Business name (sign up only)" style="width:100%;margin-bottom:16px;padding:12px;border-radius:12px;border:2px solid var(--line)">
+      <div style="display:flex;gap:10px">
         <button id="signin" class="cta" style="flex:1">Log in</button>
-        <button id="signup" class="up" style="flex:1;background:transparent;border:2px solid var(--line);color:var(--ink)">Create account</button>
+        <button id="signup" class="up" style="flex:1;background:transparent;border:2px solid var(--line)">Sign up</button>
       </div>
-      <p id="amsg" class="msg" role="status"></p>
+      <p id="amsg" style="color:red;font-size:14px"></p>
     </div>`;
   document.body.appendChild(el);
   $("#signin").onclick = async () => {
-    $("#amsg").textContent = "";
     const { error } = await db.auth.signInWithPassword({ email: $("#em").value.trim(), password: $("#pw").value });
     if (error) return $("#amsg").textContent = error.message;
     el.remove(); boot();
   };
   $("#signup").onclick = async () => {
-    $("#amsg").textContent = "";
-    if (!$("#bn").value.trim()) return $("#amsg").textContent = "Enter your business name to create an account.";
-    const { data, error } = await db.auth.signUp({
-      email: $("#em").value.trim(), password: $("#pw").value,
-      options: { data: { business_name: $("#bn").value.trim(), role: "merchant" } }
-    });
+    if (!$("#bn").value.trim()) return $("#amsg").textContent = "Enter business name";
+    const { data, error } = await db.auth.signUp({ email: $("#em").value.trim(), password: $("#pw").value, options: { data: { business_name: $("#bn").value.trim(), role: "merchant" } } });
     if (error) return $("#amsg").textContent = error.message;
-    if (data.session) { el.remove(); boot(); }
-    else $("#amsg").textContent = "Check your email to confirm your account, then log in.";
+    if (data.session) { el.remove(); boot(); } else $("#amsg").textContent = "Check email to confirm, then log in.";
   };
 }
 
 async function enter(u) {
   const { data, error } = await db.from("merchants").select("*").eq("id", u.id).single();
-  if (error || !data) { showAuth(); toast("This account is not a merchant account."); return; }
+  if (error || !data) { showAuth(); toast("Not a merchant account"); return; }
   me = data; user = u;
   if (me.status !== "approved") return showOnboarding();
   $("#auth-overlay")?.remove(); $("#onboard-overlay")?.remove();
@@ -94,12 +85,46 @@ async function enter(u) {
 function updateWelcome() {
   const name = me.business_name || "Merchant";
   const initials = name.split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase() || "SB";
-  const av = $(".hero.wc .av, .hero .av"); if (av) { av.textContent = initials; av.dataset.key = "me"; }
-  const h2 = $(".hero.wc h2, .hero h2"); if (h2) h2.textContent = name + (name.endsWith("!") ? "" : "!");
-  const mid = $(".mid"); if (mid) mid.textContent = "Merchant id : " + (me.merchant_code || "—");
+  const avs = $$(".hero.wc .av, #v-pf .av, .av");
+  avs.forEach(av => {
+    if (me.photo_url) {
+      av.innerHTML = `<img src="${me.photo_url}?t=${Date.now()}" style="width:100%;height:100%;object-fit:cover;border-radius:18px">`;
+    } else {
+      av.textContent = initials;
+    }
+    av.style.cursor = 'pointer';
+    av.title = 'Click to change photo';
+    av.onclick = uploadMerchantAvatar;
+  });
+  const h2 = $(".hero.wc h2, .hero h2");
+  if (h2) h2.textContent = name + (name.endsWith("!") ? "" : "!");
+  const mid = $(".mid");
+  if (mid) mid.textContent = "Merchant id : " + (me.merchant_code || "—");
 }
 
-// ---------- Onboarding (【entity-GCash¦canonical_name=GCash】 payment) - FIXED WITH REAL LOADING ----------
+async function uploadMerchantAvatar() {
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = 'image/*';
+  input.onchange = async () => {
+    const file = input.files[0]; if (!file) return;
+    if (file.size > 5*1024*1024) return toast("Image must be under 5MB");
+    const path = `${me.id}/avatar.jpg`;
+    const avEls = $$(".hero.wc .av, #v-pf .av");
+    avEls.forEach(a => a.style.opacity = '0.5');
+    const { error: upErr } = await db.storage.from('avatars').upload(path, file, { upsert: true, contentType: file.type });
+    avEls.forEach(a => a.style.opacity = '1');
+    if (upErr) return toast('Upload failed: ' + upErr.message);
+    const { data } = db.storage.from('avatars').getPublicUrl(path);
+    const url = data.publicUrl;
+    const { error } = await db.from('merchants').update({ photo_url: url }).eq('id', me.id);
+    if (error) return toast(error.message);
+    me.photo_url = url;
+    updateWelcome();
+    toast('✓ Profile photo updated!');
+  };
+  input.click();
+}
+
 function showOnboarding() {
   $(".app").style.display = "none";
   if ($("#onboard-overlay")) return;
@@ -111,26 +136,22 @@ function showOnboarding() {
     <div id="onstate"></div>
     <div id="onform">
       <h2 style="font-size:1.1rem;margin:20px 0 10px">1. Choose a package</h2>
-      <label class="card pkg" style="display:block;margin-bottom:10px;cursor:pointer">
+      <label class="card pkg" style="display:block;margin-bottom:10px;cursor:pointer;padding:14px;background:var(--card);border-radius:12px;border:2px solid var(--line)">
         <input type="radio" name="pkg" value="basic" checked> <b>Basic · ₱199/month</b>
-        <div class="mute">Customer matching, booking management, basic AI chat</div>
       </label>
-      <label class="card pkg" style="display:block;margin-bottom:10px;cursor:pointer">
+      <label class="card pkg" style="display:block;margin-bottom:10px;cursor:pointer;padding:14px;background:var(--card);border-radius:12px;border:2px solid var(--line)">
         <input type="radio" name="pkg" value="premium"> <b>Premium · ₱399/month</b>
-        <div class="mute">Everything in Basic + AI videos, posters, captions & automated follow-ups</div>
       </label>
       <h2 style="font-size:1.1rem;margin:20px 0 10px">2. Pay with GCash</h2>
-      <div class="card" id="gc" style="line-height:1.7"></div>
-      <h2 style="font-size:1.1rem;margin:20px 0 10px">3. Send proof of payment</h2>
-      <label for="gref">GCash reference number</label>
-      <input id="gref" maxlength="30" inputmode="numeric" style="width:100%;margin-bottom:10px">
-      <label for="gshot">Screenshot of your payment</label>
+      <div class="card" id="gc" style="line-height:1.7;padding:14px;background:var(--card);border-radius:12px"></div>
+      <h2 style="font-size:1.1rem;margin:20px 0 10px">3. Send proof</h2>
+      <input id="gref" placeholder="GCash reference number" maxlength="30" style="width:100%;margin-bottom:10px;padding:12px;border-radius:12px;border:2px solid var(--line)">
       <input id="gshot" type="file" accept="image/png,image/jpeg,image/webp" style="width:100%;margin-bottom:12px">
       <div class="progress" id="progressWrap" style="height:6px;background:#e5e7eb;border-radius:10px;overflow:hidden;margin:10px 0;display:none"><div class="progress-bar" id="progressBar" style="height:100%;width:0%;background:linear-gradient(90deg,#0f1a4f,#f26d1d);transition:width .3s"></div></div>
       <button id="gsend" class="cta btn" style="width:100%;position:relative">Submit for review</button>
-      <p id="gmsg" class="msg" role="status" style="margin-top:10px"></p>
+      <p id="gmsg" style="margin-top:10px;font-size:14px"></p>
     </div>
-    <button id="onlogout" class="up" style="width:100%;margin-top:20px;background:transparent;border:2px solid var(--line);color:var(--ink)">Log out</button>`;
+    <button id="onlogout" class="up" style="width:100%;margin-top:20px;background:transparent;border:2px solid var(--line);padding:12px;border-radius:12px">Log out</button>`;
   document.body.appendChild(el);
   loadOnboardingState();
   $("#onlogout").onclick = async () => { await db.auth.signOut(); location.reload(); };
@@ -145,9 +166,9 @@ async function loadOnboardingState() {
   const s = Object.fromEntries((st || []).map(r => [r.key, r.value]));
   const last = pays?.[0];
   const waiting = me.status === "pending_review";
-  $("#gc").innerHTML = s.gcash_number ? `Send the exact package amount to:<br><b>${esc(s.gcash_name || "")}</b><br><b>${esc(s.gcash_number)}</b>` : "Payment details are not available yet. Please contact the admin.";
+  $("#gc").innerHTML = s.gcash_number ? `Send exact amount to:<br><b>${esc(s.gcash_name || "")}</b><br><b>${esc(s.gcash_number)}</b>` : "Contact admin for payment details.";
   $("#onform").style.display = waiting ? "none" : "";
-  $("#onstate").innerHTML = waiting ? `<div class="card"><b>Payment under review</b><p class="mute">Reference ${esc(last?.gcash_ref)} · ${peso(last?.amount || 0)} (${esc(last?.plan)}). The admin will verify your payment and approve your account.</p><button class="cta" id="onrefresh" style="margin-top:12px">Check status</button></div>` : me.status === "rejected" ? `<div class="card"><b>Payment not approved</b><p class="mute">${esc(last?.reject_reason || "The admin could not verify your payment.")} Please submit again.</p></div>` : `<p class="mute">Your account is created. Choose a package and pay to activate it.</p>`;
+  $("#onstate").innerHTML = waiting ? `<div class="card" style="padding:14px;background:var(--card);border-radius:12px"><b>Payment under review</b><p>Ref ${esc(last?.gcash_ref)} · ${peso(last?.amount || 0)}</p><button class="cta" id="onrefresh" style="margin-top:12px">Check status</button></div>` : me.status === "rejected" ? `<div class="card" style="padding:14px"><b>Payment not approved</b><p>${esc(last?.reject_reason || "Could not verify.")}</p></div>` : `<p>Choose package and pay to activate.</p>`;
   if (waiting) $("#onrefresh").onclick = () => enter(user);
 }
 
@@ -158,60 +179,39 @@ async function submitPayment() {
   const ref = refEl.value.replace(/\s/g, "");
   const f = fileEl.files[0];
   const plan = document.querySelector("input[name=pkg]:checked")?.value || "basic";
-
-  if (!/^[0-9A-Za-z]{8,25}$/.test(ref)) { msg.textContent = "Enter the reference number from your GCash receipt."; return; }
-  if (!f) { msg.textContent = "Upload a screenshot of your payment."; return; }
-  if (!/^image\/(png|jpeg|webp)$/.test(f.type) || f.size > 5 * 1024 * 1024) { msg.textContent = "Use a PNG, JPG or WebP image under 5 MB."; return; }
-
+  if (!/^[0-9A-Za-z]{8,25}$/.test(ref)) { msg.textContent = "Enter GCash reference number."; return; }
+  if (!f) { msg.textContent = "Upload screenshot."; return; }
   isSubmittingPayment = true;
   btn.disabled = true; btn.classList.add('loading');
-  barWrap.style.display = 'block'; bar.style.width = '0%';
-  msg.textContent = "";
-
+  barWrap.style.display = 'block'; bar.style.width = '0%'; msg.textContent = "";
   let fakeProgress = 0;
   const timer = setInterval(() => {
     fakeProgress = Math.min(fakeProgress + Math.random() * 14 + 4, 88);
     bar.style.width = fakeProgress + '%';
     btn.textContent = `Uploading... ${Math.round(fakeProgress)}%`;
   }, 350);
-
   try {
     const path = `${me.id}/${Date.now()}.${f.type.split("/")[1].replace("jpeg", "jpg")}`;
     const up = await db.storage.from("payment-proofs").upload(path, f, { contentType: f.type });
     if (up.error) throw up.error;
-
-    clearInterval(timer);
-    bar.style.width = '100%';
-    btn.textContent = 'Submitting payment...';
-
+    clearInterval(timer); bar.style.width = '100%'; btn.textContent = 'Submitting...';
     const { error } = await db.rpc("submit_payment", { p_plan: plan, p_ref: ref, p_proof: path });
     if (error) throw error;
-
-    btn.textContent = '✓ Submitted! Checking...';
-    toast("Payment submitted! Waiting for admin review.");
-    setTimeout(() => enter(user), 800);
-
+    btn.textContent = '✓ Submitted!'; toast("Payment submitted!"); setTimeout(() => enter(user), 800);
   } catch (e) {
-    clearInterval(timer);
-    barWrap.style.display = 'none'; bar.style.width = '0%';
-    btn.classList.remove('loading'); btn.disabled = false;
-    isSubmittingPayment = false;
+    clearInterval(timer); barWrap.style.display = 'none'; bar.style.width = '0%';
+    btn.classList.remove('loading'); btn.disabled = false; isSubmittingPayment = false;
     btn.textContent = 'Submit for review';
-    const m = e.message || "";
-    if (m.includes('cannot be submitted') || m.includes('already submitted')) {
-      msg.textContent = "You already submitted a payment. Status: " + (me.status || "pending_review") + ". Please wait for admin approval.";
+    if (e.message?.includes('cannot be submitted')) {
+      msg.textContent = "Already submitted. Waiting for admin.";
       $("#onform").style.display = "none";
-      $("#onstate").innerHTML = `<div class="card"><b>Payment under review</b><p class="mute">Your payment is being verified. Please wait or contact admin.</p><button class="cta" id="onrefresh2" style="margin-top:12px">Check status</button></div>`;
+      $("#onstate").innerHTML = `<div class="card"><b>Under review</b><button class="cta" id="onrefresh2" style="margin-top:12px">Check status</button></div>`;
       $("#onrefresh2")?.addEventListener('click', () => enter(user));
-    } else if (e.code === "23505") {
-      msg.textContent = "This reference number was already used.";
-    } else {
-      msg.textContent = m;
-    }
+    } else if (e.code === "23505") msg.textContent = "Reference already used.";
+    else msg.textContent = e.message;
   }
 }
 
-// ---------- Data loaders ----------
 async function loadCategories() {
   const { data } = await db.from("categories").select("id,name,icon,color,sort").order("sort");
   categories = data || []; renderCats();
@@ -223,10 +223,8 @@ async function loadServices() {
 }
 async function loadBookings() {
   const { data, error } = await db.from("bookings").select("*, services(name)").order("created_at", { ascending: false });
-  if (error) return; bookings = data || []; renderBookings(); renderHomeStats(); updateBadges();
+  if (error) return; bookings = data || []; renderBookings(); updateBadges();
 }
-
-// ---------- Render helpers ----------
 function renderCats() {
   const el = $("#cats"); if (!el) return;
   const pages = []; for (let i = 0; i < categories.length; i += 8) pages.push(categories.slice(i, i + 8));
@@ -243,17 +241,15 @@ function statusPill(status) {
 }
 function renderBookings() {
   const list = $("#list");
-  if (list) { const recent = bookings.slice(0, 5); list.innerHTML = recent.length ? recent.map(b => bookingCard(b, false)).join("") : `<div class="empty">No bookings yet. They appear here when customers book you.</div>`; }
+  if (list) { const recent = bookings.slice(0, 5); list.innerHTML = recent.length ? recent.map(b => bookingCard(b, false)).join("") : `<div class="empty">No bookings yet.</div>`; }
   const blist = $("#blist");
   if (blist) { blist.innerHTML = bookings.length ? bookings.map(b => bookingCard(b, true)).join("") : `<div class="empty">No bookings yet.</div>`; }
   $$("[data-st]").forEach(btn => {
     btn.onclick = async () => {
-      const id = btn.dataset.id; const st = btn.dataset.st;
-      btn.disabled = true;
+      const id = btn.dataset.id; const st = btn.dataset.st; btn.disabled = true;
       const { error } = await db.from("bookings").update({ status: st }).eq("id", id);
-      btn.disabled = false;
-      if (error) return toast(error.message);
-      toast(st === "confirmed" ? "Booking accepted" : "Booking declined"); loadBookings();
+      btn.disabled = false; if (error) return toast(error.message);
+      toast(st === "confirmed" ? "Accepted" : "Declined"); loadBookings();
     };
   });
 }
@@ -261,18 +257,16 @@ function bookingCard(b, showActions) {
   const name = b.customer_name || "Customer"; const svcName = b.services?.name || "Service";
   const initials = name.split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase();
   const actions = showActions && b.status === "pending" ? `<div class="act"><button class="pri" data-st="confirmed" data-id="${b.id}">Accept</button><button class="gh" data-st="declined" data-id="${b.id}">Decline</button></div>` : "";
-  return `<article class="pro bk"><div class="ph"><div class="av" style="background:var(--or)">${esc(initials)}</div></div><div class="info"><b>${esc(name)}</b><div class="rt">${esc(svcName)}</div><small>${b.scheduled_at ? when(b.scheduled_at) : when(b.created_at)}</small></div><div class="rg">${statusPill(b.status)}${b.customer_phone ? `<span class="when">${esc(b.customer_phone)}</span>` : ""}</div>${actions}</article>`;
+  return `<article class="pro bk"><div class="ph"><div class="av" style="background:var(--or)">${esc(initials)}</div></div><div class="info"><b>${esc(name)}</b><div class="rt">${esc(svcName)}</div><small>${b.scheduled_at ? when(b.scheduled_at) : when(b.created_at)}</small></div><div class="rg">${statusPill(b.status)}</div>${actions}</article>`;
 }
-function renderHomeStats() {}
 function renderServices() {
   const slist = $("#slist"); if (!slist) return;
-  slist.innerHTML = services.length ? services.map(s => `<article class="pro"><div class="avs" style="background:#fde4d4;font-size:26px">🛠</div><div class="info"><b style="font-size:16px">${esc(s.name)}</b><small style="font-size:13px">${peso(s.rate_per_hour)}/hour</small></div><div class="rg" style="width:auto;flex-direction:row;gap:8px"><button class="x" data-del="${s.id}" aria-label="Remove ${esc(s.name)}">✕</button></div></article>`).join("") : `<div class="empty">No services yet. Add your first one below.</div>`;
+  slist.innerHTML = services.length ? services.map(s => `<article class="pro"><div class="avs" style="background:#fde4d4">🛠</div><div class="info"><b>${esc(s.name)}</b><small>${peso(s.rate_per_hour)}/hour</small></div><div class="rg" style="width:auto"><button class="x" data-del="${s.id}">✕</button></div></article>`).join("") : `<div class="empty">No services yet.</div>`;
   $$("[data-del]").forEach(btn => {
     btn.onclick = async () => {
-      if (!confirm("Remove this service?")) return;
+      if (!confirm("Remove?")) return;
       const { error } = await db.from("services").delete().eq("id", btn.dataset.del);
-      if (error) return toast(error.message);
-      toast("Service removed"); loadServices();
+      if (error) return toast(error.message); toast("Removed"); loadServices();
     };
   });
 }
@@ -286,7 +280,7 @@ function go(v) {
   ["home", "bk", "sv", "in", "th", "pf", "mk", "rv", "sb", "st", "ca"].forEach(x => { const el = $("#v-" + x); if (el) el.hidden = x !== v; });
   $$("#tabs button, #dnav button").forEach(b => { if (b.dataset.v === v || (v === "th" && b.dataset.v === "in")) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   drawer(false); window.scrollTo(0, 0);
-  if (v === "sv") renderServices(); if (v === "bk") renderBookings(); if (v === "pf") renderProfile(); if (v === "sb") renderSubscription(); if (v === "st") renderSettings(); if (v === "ca") renderContactAdmin(); if (v === "mk") renderMarketing(); if (v === "rv") renderReviews();
+  if (v === "sv") renderServices(); if (v === "bk") renderBookings(); if (v === "pf") renderProfile(); if (v === "sb") renderSubscription(); if (v === "mk") renderMarketing(); if (v === "rv") renderReviews();
 }
 function drawer(open) {
   const d = $("#drawer"); const s = $("#scrim"); if (!d) return;
@@ -297,20 +291,17 @@ function drawer(open) {
 function renderProfile() {
   const vh = $("#v-pf .vh h2"); if (vh) vh.textContent = me.business_name || "Merchant";
   const vp = $("#v-pf .vh p"); if (vp) vp.textContent = "Merchant id : " + (me.merchant_code || "—");
-  const start = new Date(); start.setDate(1); start.setHours(0, 0, 0, 0);
-  const month = bookings.filter(b => new Date(b.created_at) >= start);
-  const ms = $("#v-pf .ms");
-  if (ms) { const cells = ms.querySelectorAll("div"); if (cells[0]) cells[0].querySelector("b").textContent = month.length; if (cells[1]) cells[1].querySelector("b").textContent = new Set(month.map(b => (b.customer_name || "").toLowerCase())).size; }
-  const premium = me.plan === "premium"; const hpn = $("#hpn"); const hpp = $("#hpp");
-  if (hpn) hpn.textContent = premium ? "Premium" : "Basic"; if (hpp) hpp.textContent = premium ? "₱399/month" : "₱199/month";
+  const hpn = $("#hpn"); const hpp = $("#hpp");
+  if (hpn) hpn.textContent = me.plan === "premium" ? "Premium" : "Basic";
+  if (hpp) hpp.textContent = me.plan === "premium" ? "₱399/month" : "₱199/month";
 }
 function renderSubscription() {
-  const premium = me.plan === "premium"; const nameEl = $("#sbn") || $("#hpn"); const priceEl = $("#sbp") || $("#hpp");
-  if (nameEl) nameEl.textContent = premium ? "Premium" : "Basic"; if (priceEl) priceEl.textContent = premium ? "₱399/month" : "₱199/month";
-  const renew = $("#sbr"); if (renew) { renew.textContent = me.plan_renews_on ? "Renews " + new Date(me.plan_renews_on).toLocaleDateString("en-PH", { dateStyle: "long" }) : "Renewal date not set"; }
+  const premium = me.plan === "premium";
+  const nameEl = $("#sbn") || $("#hpn"); const priceEl = $("#sbp") || $("#hpp");
+  if (nameEl) nameEl.textContent = premium ? "Premium" : "Basic";
+  if (priceEl) priceEl.textContent = premium ? "₱399/month" : "₱199/month";
+  const renew = $("#sbr"); if (renew) renew.textContent = me.plan_renews_on ? "Renews " + new Date(me.plan_renews_on).toLocaleDateString("en-PH", { dateStyle: "long" }) : "";
 }
-function renderSettings() {}
-function renderContactAdmin() {}
 function renderMarketing() {
   const locked = me.plan !== "premium"; const lock = $("#mklock"); const body = $("#mkbody");
   if (lock) lock.hidden = !locked; if (body) body.hidden = locked;
@@ -319,10 +310,7 @@ async function renderReviews() {
   const { data } = await db.from("reviews").select("rating, comment, created_at").order("created_at", { ascending: false }).limit(20);
   const el = $("#rvl"); if (!el) return;
   if (!data?.length) { el.innerHTML = `<div class="empty">No reviews yet.</div>`; return; }
-  const avg = (data.reduce((a, r) => a + r.rating, 0) / data.length).toFixed(1);
-  const sRate = $("#s-rate"); const sRevs = $("#s-revs");
-  if (sRate) sRate.textContent = avg; if (sRevs) sRevs.textContent = data.length + (data.length === 1 ? " review" : " reviews");
-  el.innerHTML = data.map(r => `<article class="pro" style="display:block"><div style="color:#f6a81a;letter-spacing:1px">${"★".repeat(r.rating)}${"☆".repeat(5 - r.rating)}</div><p style="margin:6px 0;font-weight:500">${esc(r.comment || "No comment")}</p><small style="color:var(--mute)">${when(r.created_at)}</small></article>`).join("");
+  el.innerHTML = data.map(r => `<article class="pro" style="display:block"><div style="color:#f6a81a">${"★".repeat(r.rating)}</div><p>${esc(r.comment || "No comment")}</p><small>${when(r.created_at)}</small></article>`).join("");
 }
 const IC = {
   home: '<path d="M4 17l12-11 12 11v11H19v-7h-6v7H4z" fill="currentColor"/>',
@@ -338,7 +326,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if ($(".app")) $(".app").style.display = "none";
   const tabs = $("#tabs");
   if (tabs) {
-    tabs.innerHTML = TL.map(t => `<button data-v="${t[0]}[STRIPPED 16 bytes]0 0 32 32">${IC[t[0]]}</svg>${t[1]}${t[0]==="in"?'<span class="nb" id="inb" hidden></span>':""}</button>`).join("");
+    tabs.innerHTML = TL.map(t => `<button data-v="${t[0]}"><svg viewBox="0 0 32 32">${IC[t[0]]}</svg>${t[1]}</button>`).join("");
     tabs.onclick = e => { const b = e.target.closest("button"); if (b) go(b.dataset.v); };
   }
   const dnav = $("#dnav"); if (dnav) dnav.innerHTML = DL.map(t => `<button data-v="${t[0]}">${t[1]}</button>`).join("");
@@ -351,42 +339,33 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#addbtn")?.addEventListener("click", () => {
     const p = $("#addp"); if (!p) return;
     const willOpen = p.hidden; p.hidden = !willOpen;
-    $("#addbtn")?.setAttribute("aria-expanded", String(willOpen));
     if (willOpen) {
       const sc = $("#sc");
-      if (sc && categories.length) sc.innerHTML = '<option value="">Select category (optional)</option>' + categories.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
-      const sugg = $("#sugg");
-      if (sugg && categories.length) {
-        sugg.innerHTML = categories.slice(0, 8).map(c => `<button type="button" data-sugg="${esc(c.name)}">${esc(c.name)}</button>`).join("");
-        sugg.querySelectorAll("[data-sugg]").forEach(b => { b.onclick = () => { const sn = $("#sn"); if (sn) sn.value = b.dataset.sugg; sn?.focus(); }; });
-      }
-      $("#sn")?.focus(); p.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      if (sc && categories.length) sc.innerHTML = '<option value="">Select category</option>' + categories.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join("");
+      $("#sn")?.focus();
     }
   });
   $("#ssave")?.addEventListener("click", async () => {
     const name = ($("#sn")?.value || "").trim(); const rate = parseFloat($("#sr")?.value);
-    if (!name || !(rate >= 0)) return toast("Enter a service name and hourly rate");
+    if (!name || !(rate >= 0)) return toast("Enter name and rate");
     const cat = $("#sc")?.value || null;
     const { error } = await db.from("services").insert({ merchant_id: me.id, name, rate_per_hour: rate, category_id: cat });
     if (error) return toast(error.message);
     if ($("#sn")) $("#sn").value = ""; if ($("#sr")) $("#sr").value = "";
-    toast("Service saved"); const p2 = $("#addp"); if (p2) p2.hidden = true; $("#addbtn")?.setAttribute("aria-expanded", "false"); loadServices();
+    toast("Service saved"); $("#addp").hidden = true; loadServices();
   });
   $("#savep")?.addEventListener("click", async () => {
     const { error } = await db.from("merchants").update({ business_name: ($("#pn")?.value || "").trim(), service_area: ($("#pa")?.value || "").trim(), language: $("#pl")?.value || "en" }).eq("id", me.id);
-    if (error) return toast(error.message);
-    me.business_name = ($("#pn")?.value || "").trim(); me.service_area = ($("#pa")?.value || "").trim(); me.language = $("#pl")?.value || "en";
-    updateWelcome(); toast("Settings saved");
+    if (error) return toast(error.message); me.business_name = ($("#pn")?.value || "").trim(); updateWelcome(); toast("Saved");
   });
   $("#cas")?.addEventListener("click", async () => {
-    const body = ($("#cam")?.value || "").trim(); if (!body) return toast("Write a message first");
+    const body = ($("#cam")?.value || "").trim(); if (!body) return toast("Write message");
     const { error } = await db.from("admin_messages").insert({ merchant_id: me.id, plan: me.plan, body });
-    if (error) return toast(error.message); if ($("#cam")) $("#cam").value = ""; toast("Message sent to admin");
+    if (error) return toast(error.message); if ($("#cam")) $("#cam").value = ""; toast("Sent to admin");
   });
   document.addEventListener("click", async e => {
     const btn = e.target.closest("button"); if (!btn) return;
     if (btn.id === "logout" || (btn.textContent || "").trim() === "Log out") { e.preventDefault(); await db.auth.signOut(); location.reload(); }
-    if (btn.dataset.v === "sb") go("sb");
   });
   $("#sbtn")?.addEventListener("click", () => { const sb = $("#sb"); if (sb) sb.classList.toggle("on"); });
   $("#bell")?.addEventListener("click", () => go("in"));
