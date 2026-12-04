@@ -82,6 +82,7 @@
     [/interior/, "sofa"], [/furniture|assembl/, "chair"]
   ];
   function svg(k) { return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + I[k] + '"/></svg>'; }
+  window.sbSvg = svg; // exposed so the ad-sound block below can use the icons (I is private to this closure)
   window.sbIcon = function (name, fallback) {
     var n = String(name || "").toLowerCase();
     for (var i = 0; i < MAP.length; i++) if (MAP[i][0].test(n)) return svg(MAP[i][1]);
@@ -129,11 +130,10 @@
   });
 })();
 
-/* Tap sound: plays on any tap/touch/click anywhere on the screen.
-   Uses /sounds/tap.mp3 if you add one, otherwise a built-in soft "pop". Toggle lives in Profile. */
+/* Tap sound: DISABLED (enabled() always returns false). */
 (function () {
   var KEY = "sb_sound", SRC = "/sounds/tap.mp3", ctx = null, buf = null, tried = false, last = 0;
-  function enabled() { try { return localStorage.getItem(KEY) !== "off"; } catch (e) { return true; } }
+  function enabled() { return false; }
   function ensure() {
     if (!ctx) { var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return false; ctx = new AC(); }
     if (ctx.state === "suspended") ctx.resume();
@@ -166,32 +166,47 @@
   });
 })();
 
-/* Ad video sound: starts muted (browser autoplay rule), turns sound ON at the user's first tap,
-   has a speaker button, remembers "muted", and pauses whenever the video is off-screen / tab hidden. */
+/* Ad video sound: starts muted (browser autoplay rule), turns sound ON at the user's first tap/touch
+   anywhere (retries until the browser actually allows it), has a speaker button, remembers "muted",
+   and pauses whenever the video is off-screen / tab hidden. */
 document.addEventListener("DOMContentLoaded", function () {
   var v = document.getElementById("adVideo"), b = document.getElementById("adSound");
   if (!v || !b) return;
   var KEY = "sb_ad_sound", userMuted = false, unlocked = false;
   try { userMuted = localStorage.getItem(KEY) === "off"; } catch (e) {}
-  var icon = function (k) { return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + I[k] + '"/></svg>'; };
+  var icon = function (k) { return window.sbSvg ? window.sbSvg(k) : ""; };
   function paint() {
     b.innerHTML = icon(v.muted ? "mute" : "vol");
     b.setAttribute("aria-pressed", !v.muted);
     b.setAttribute("aria-label", v.muted ? "Turn ad sound on" : "Turn ad sound off");
   }
-  function unmute() { v.muted = false; v.volume = 1; var p = v.play(); if (p && p.catch) p.catch(function () { v.muted = true; paint(); }); paint(); }
+  // returns a Promise<boolean>: true if the video is now playing with sound
+  function unmute() {
+    v.muted = false; v.volume = 1;
+    var p = v.play();
+    if (p && p.then) return p.then(function () { paint(); return true; }, function () { v.muted = true; paint(); return false; });
+    paint(); return Promise.resolve(true);
+  }
   v.muted = true; paint();
+
   b.addEventListener("click", function (e) {
     e.stopPropagation(); unlocked = true;
     if (v.muted) { userMuted = false; unmute(); } else { userMuted = true; v.muted = true; paint(); }
     try { localStorage.setItem(KEY, userMuted ? "off" : "on"); } catch (err) {}
   });
-  // first tap/touch anywhere = permission to play sound
-  document.addEventListener("pointerdown", function (e) {
-    if (unlocked || b.contains(e.target)) return;
-    unlocked = true;
-    if (!userMuted) unmute();
-  }, { capture: true, passive: true });
+
+  // first tap/touch anywhere = permission to play sound (retries until it actually works)
+  var trying = false, gestures = ["touchend", "pointerup", "click"];
+  function onGesture(e) {
+    if (unlocked || trying || userMuted || b.contains(e.target)) return;
+    trying = true;
+    unmute().then(function (ok) {
+      trying = false;
+      if (ok) { unlocked = true; gestures.forEach(function (g) { document.removeEventListener(g, onGesture, true); }); }
+    });
+  }
+  gestures.forEach(function (g) { document.addEventListener(g, onGesture, { capture: true, passive: true }); });
+
   // only play while visible (Home tab on screen); never let ad audio run in the background
   function sync() { if (!document.hidden && vis) { var p = v.play(); if (p && p.catch) p.catch(function () {}); } else v.pause(); }
   var vis = true;

@@ -12,6 +12,6 @@
     "serve": "^14.2.1"
   },
   "dependencies": {
-    "@supabase/server": "^1.10.0"
+    "@supabase/server": "^1.9.2"
   }
 }
