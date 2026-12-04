@@ -1,4 +1,7 @@
-﻿node_modules/
+.env.local
+.env
+node_modules/
 .DS_Store
 ui.png
 *.bak
+
