@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f26d1d">
+<meta name="color-scheme" content="light">
+<title>Service Buddy AI – Find. Book. Grow.</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;700;800&display=swap">
+<link rel="stylesheet" href="/customer.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="g" gradientUnits="userSpaceOnUse" x1="3" y1="3" x2="21" y2="21"><stop offset="0" stop-color="#0f1a4f"/><stop offset="1" stop-color="#f26d1d"/></linearGradient></defs></svg>
+
+<header class="top">
+  <div class="user"><span class="av" id="hAv" aria-hidden="true">G</span><span id="hName">Guest</span></div>
+  <a class="logo" href="/" aria-label="Service Buddy AI"><img src="/logo.png" alt="Service Buddy AI" onerror="this.replaceWith(Object.assign(document.createElement('b'),{textContent:'Service Buddy AI'}))"></a>
+  <button class="menu" id="menuBtn" aria-label="Open menu" aria-expanded="false" aria-controls="drawer"><span></span><span></span><span></span></button>
+</header>
+
+<main>
+  <section data-tab="home">
+    <div class="hero">
+      <div class="ad-banner">
+        <video id="adVideo" autoplay muted loop playsinline preload="metadata" poster="/ads/ad1-poster.jpg">
+          <source src="/ads/ad1.mp4" type="video/mp4">
+        </video>
+        <span class="ad-badge">Ad</span>
+        <button class="ad-sound" id="adSound" type="button" aria-pressed="false" aria-label="Turn ad sound on"></button>
+        <a class="ad-link" id="adLink" href="https://example.com" target="_blank" rel="noopener sponsored" aria-label="Learn more about this ad"></a>
+      </div>
+      <form id="hsearch" class="sbar">
+        <input id="hq" placeholder="What service do you need?" aria-label="What service do you need?">
+        <button class="btn">Search</button>
+      </form>
+    </div>
+
+    <h3 class="sec">Categories</h3>
+    <div class="category-wrap">
+      <button class="category-arrow prev" type="button" onclick="scrollCategories(-1)" aria-label="Previous categories">&#8249;</button>
+      <div id="cats" class="category-slider"></div>
+      <button class="category-arrow next" type="button" onclick="scrollCategories(1)" aria-label="Next categories">&#8250;</button>
+    </div>
+    <div class="category-dots" id="catDots"></div>
+
+    <div class="sec sec-row"><h3><span class="hic" data-i="clock"></span>Recent Bookings</h3><a href="#" data-go="bookings">See all →</a></div>
+    <div id="recent"></div>
+  </section>
+
+  <section data-tab="find" class="hide">
+    <form id="fsearch" class="sbar solo">
+      <input id="q" placeholder="Search services or providers" aria-label="Search">
+      <button class="btn">Search</button>
+    </form>
+    <div id="chip" class="chip hide"></div>
+    <div id="results"></div>
+  </section>
+
+  <section data-tab="bookings" class="hide">
+    <h3 class="sec">My bookings</h3>
+    <div id="mine"></div>
+    <button id="logout" class="btn ghost hide" style="width:100%;margin-top:12px">Log out</button>
+  </section>
+
+  <section data-tab="inbox" class="hide">
+    <h3 class="sec">Inbox</h3>
+    <div class="empty">No messages yet.<br>Messages from providers will show up here.</div>
+  </section>
+
+  <section data-tab="profile" class="hide">
+    <h3 class="sec">Profile</h3>
+    <div class="card prof">
+      <span class="av lg" id="pAv" aria-hidden="true">G</span>
+      <div><b id="pName">Guest</b><div class="mute" id="pMail">Log in to manage your bookings</div></div>
+    </div>
+    <div class="btns"><button class="btn" id="pAuth">Log in / Sign up</button><button id="install" class="btn ghost hide">Install app</button></div>
+    <button id="soundToggle" class="btn ghost" type="button" style="width:100%;margin-top:12px" aria-pressed="true">Tap sound: On</button>
+    <a class="btn ghost" style="width:100%;margin-top:12px" href="/merchant/">Join as a merchant</a>
+  </section>
+
+  <section data-tab="join" class="hide">
+    <h3 class="sec">Offer your services</h3>
+    <div class="card">
+      <p>Get booked by customers near you. Add your services, set your hourly rate and manage bookings from your phone.</p>
+      <a class="btn" href="/merchant/">Join as a merchant</a>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs" aria-label="Main">
+  <button data-go="home" aria-current="true"><span class="ni" data-i="home"></span>Home</button>
+  <button data-go="bookings"><span class="ni" data-i="cal"></span>Bookings</button>
+  <button data-go="find"><span class="ni" data-i="wrench"></span>Services</button>
+  <button data-go="inbox"><span class="ni" data-i="chat"></span>Inbox</button>
+  <button data-go="profile"><span class="ni" data-i="user"></span>Profile</button>
+</nav>
+
+<div class="drawer-root" id="drawer" aria-hidden="true">
+  <div class="scrim" id="scrim"></div>
+  <aside class="panel" role="dialog" aria-modal="true" aria-label="Main menu">
+    <div class="p-head">
+      <span class="av lg" id="dAv" aria-hidden="true">G</span>
+      <div><b id="dName">Guest</b><small id="dSub">Welcome to Service Buddy AI</small></div>
+      <button class="p-close" id="closeBtn" aria-label="Close menu"><span data-i="close"></span></button>
+    </div>
+    <ul class="p-list">
+      <li><a href="#" data-go="home"><span class="pi" data-i="home"></span>Home</a></li>
+      <li><a href="#" data-go="bookings"><span class="pi" data-i="cal"></span>My Bookings</a></li>
+      <li><a href="#" data-go="find"><span class="pi" data-i="wrench"></span>All Services</a></li>
+      <li><a href="#" data-go="inbox"><span class="pi" data-i="chat"></span>Inbox</a></li>
+      <li><a href="#" data-go="profile"><span class="pi" data-i="user"></span>Profile</a></li>
+      <li class="p-sep" role="separator"></li>
+      <li><a href="/merchant/"><span class="pi" data-i="star"></span>Become a Provider</a></li>
+      <li><a href="/merchant/"><span class="pi" data-i="settings"></span>Merchant App</a></li>
+    </ul>
+    <div class="p-foot"><a href="#" id="drawerLogin"><span class="pi" data-i="user"></span><span id="drawerLoginTxt">Log in / Sign up</span></a></div>
+  </aside>
+</div>
+
+<dialog id="book">
+  <form id="bform" method="dialog" class="sheet">
+    <h3 id="btitle">Book</h3>
+    <p id="bsub" class="mute"></p>
+    <label for="bn">Your name</label>
+    <input id="bn" required maxlength="80" autocomplete="name">
+    <label for="bp">Mobile number</label>
+    <input id="bp" required type="tel" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="09xx xxx xxxx">
+    <label for="bd">Date and time</label>
+    <input id="bd" required type="datetime-local">
+    <label for="ba">Address</label>
+    <input id="ba" required maxlength="200" autocomplete="street-address">
+    <label for="bo">Notes (optional)</label>
+    <textarea id="bo" rows="2" maxlength="300"></textarea>
+    <p id="bmsg" class="msg" role="status"></p>
+    <div class="two">
+      <button type="button" class="btn ghost" id="bcancel">Close</button>
+      <button class="btn" id="bsend">Send booking request</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="auth">
+  <form id="aform" method="dialog" class="sheet">
+    <h3>Log in to book</h3>
+    <p class="mute">Use one account to track all your bookings.</p>
+    <label for="an">Your name (sign up only)</label>
+    <input id="an" maxlength="80" autocomplete="name">
+    <label for="ae">Email</label>
+    <input id="ae" type="email" required autocomplete="email">
+    <label for="ap">Password</label>
+    <input id="ap" type="password" required minlength="8" autocomplete="current-password">
+    <p id="amsg" class="msg" role="status"></p>
+    <div class="two">
+      <button type="button" class="btn ghost" id="asignup">Create account</button>
+      <button class="btn" id="asignin">Log in</button>
+    </div>
+    <button type="button" class="link" id="aclose">Close</button>
+  </form>
+</dialog>
+
+<script src="/config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="/ui.js"></script>
+<script src="/customer.js"></script>
+
+<!-- Video ad rotation: add more ads to this list. One ad = loops forever. -->
+<script>
+(function () {
+  var ADS = [
+    { src: "/ads/ad1.mp4", poster: "/ads/ad1-poster.jpg", href: "https://example.com" }
+    // , { src: "/ads/ad2.mp4", poster: "/ads/ad2-poster.jpg", href: "https://example.com/2" }
+  ];
+  var v = document.getElementById("adVideo");
+  var link = document.getElementById("adLink");
+  if (!v || ADS.length < 2) return;
+  var i = 0;
+  v.loop = false;
+  v.addEventListener("ended", function () {
+    i = (i + 1) % ADS.length;
+    v.poster = ADS[i].poster;
+    v.src = ADS[i].src;
+    link.href = ADS[i].href;
+    v.play().catch(function () {});
+  });
+})();
+</script>
+</body>
+</html>

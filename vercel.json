@@ -1,14 +1,20 @@
 {
-  "buildCommand": "npm run build",
+  "buildCommand": "node scripts/build.js",
   "outputDirectory": "public",
-  "headers": [
+  "framework": null,
+  "cleanUrls": false,
+  "rewrites": [
     {
-      "source": "/sw.js",
-      "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+      "source": "/merchant/:path*",
+      "destination": "/merchant/:path*"
     },
     {
-      "source": "/admin/(.*)",
-      "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }]
+      "source": "/admin/:path*",
+      "destination": "/admin/:path*"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/$1"
     }
   ]
 }
