@@ -48,7 +48,7 @@ function showAuth() {
   el.innerHTML = `
     <div style="width:100%;max-width:360px">
       <h1 style="font-size:2rem;font-weight:800;margin:0 0 4px;letter-spacing:-.03em">Service Buddy AI</h1>
-      <p class="mute" style="margin:0 0 24px">Merchant dashboard · Find. Book. Grow.</p>
+      <p class="mute" style="margin:0 0 24px">janzel2015@gmail.com · 123. 456. 789.</p>
       <label for="em">Email</label>
       <input id="em" type="email" autocomplete="email" style="width:100%;margin-bottom:12px">
       <label for="pw">Password</label>
