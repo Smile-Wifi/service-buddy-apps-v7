@@ -42,20 +42,27 @@ function setupDrawer() {
   function open() {
     if (!drawer) return;
     drawer.setAttribute('aria-hidden', 'false');
+    drawer.classList.add('open');
     menuBtn?.setAttribute('aria-expanded', 'true');
     document.body.style.overflow = 'hidden';
+    drawer.querySelector('.panel')?.classList.add('open');
   }
   function close() {
     if (!drawer) return;
     drawer.setAttribute('aria-hidden', 'true');
+    drawer.classList.remove('open');
     menuBtn?.setAttribute('aria-expanded', 'false');
     document.body.style.overflow = '';
+    drawer.querySelector('.panel')?.classList.remove('open');
   }
   menuBtn?.addEventListener('click', open);
   closeBtn?.addEventListener('click', close);
   scrim?.addEventListener('click', close);
   drawer?.querySelectorAll('[data-go]').forEach(a => {
-    a.addEventListener('click', close);
+    a.addEventListener('click', () => close());
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && drawer.getAttribute('aria-hidden') === 'false') close();
   });
 }
 
