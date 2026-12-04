@@ -1,4 +1,4 @@
-/* Customer App - FULL FIXED - Categories + Avatar + Profile Extras */
+/* Customer App - FULL FIXED v4 - 406 FIX + Hamburger + Avatar */
 const cfg = window.APP_CONFIG || {};
 if (!cfg.SUPABASE_URL) {
   document.body.innerHTML = "<p style='padding:24px'>Missing config</p>";
@@ -95,12 +95,12 @@ function providerCard(p) {
   const rate = p.rate_per_hour || p.min_rate || 0;
   const avatar = p.photo_url ? `<img src="${esc(p.photo_url)}" style="width:100%;height:100%;object-fit:cover">` : esc(initials);
   return `
-  <article class="pro" style="background:var(--card);border-radius:20px;padding:14px;display:flex;gap:14px;align-items:center;box-shadow:var(--shadow);margin-bottom:12px">
+  <article class="pro" style="background:var(--card);border-radius:20px;padding:14px;display:flex;gap:14px;align-items:center;box-shadow:0 4px 14px rgba(15,26,79,.08);margin-bottom:12px">
     <div class="av" style="width:68px;height:68px;border-radius:18px;background:var(--or);display:grid;place-items:center;color:#fff;font-weight:800;font-size:22px;overflow:hidden">${avatar}</div>
     <div class="info" style="flex:1;min-width:0">
       <b style="font-size:16px">${esc(name)}</b>
       <div style="font-weight:700;font-size:13px;margin:2px 0">${esc(p.service_name || p.name || 'Service')}</div>
-      <small style="color:var(--mute);font-size:12.5px">${esc(p.service_area || p.category_name || '')}</small>
+      <small style="color:var(--muted);font-size:12.5px">${esc(p.service_area || p.category_name || '')}</small>
     </div>
     <div style="display:flex;flex-direction:column;align-items:center;gap:6px;width:118px">
       <div style="width:100%;text-align:center;color:#fff;font-weight:800;font-size:17px;border-radius:10px;padding:8px 4px;background:var(--or)">₱${Number(rate).toLocaleString()}<small style="font-size:12px">/hr</small></div>
@@ -137,31 +137,45 @@ async function loadMyBookings() {
   const el = document.getElementById('mine');
   if (!el) return;
   el.innerHTML = myBookings.length ? myBookings.map(b => `
-    <article class="pro"><div class="info"><b>${esc(b.services?.name || 'Service')}</b><small>${new Date(b.created_at).toLocaleString()}</small><div><span class="tg ${b.status==='pending'?'to':b.status==='confirmed'?'ok':'dn'}">${esc(b.status)}</span></div></div></article>
+    <article class="card" style="margin-top:12px"><div class="info"><b>${esc(b.services?.name || 'Service')}</b><small style="display:block;color:var(--muted)">${new Date(b.created_at).toLocaleString()}</small><div style="margin-top:6px"><span class="pill ${b.status}">${esc(b.status)}</span></div></div></article>
   `).join('') : '<div class="empty">No bookings yet</div>';
 }
 
-// PROFILE WITH PHOTO + EXTRA FIELDS
+// PROFILE - FIXED 406 with maybeSingle + error handling
 async function initCustomerProfile() {
   const { data: { user } } = await db.auth.getUser();
   if (!user) return;
-  // Load avatar
-  const { data: profile } = await db.from('customer_profiles').select('*').eq('id', user.id).single();
+  
+  // FIXED: Use maybeSingle() instead of single() to avoid 406 when no row exists
+  let profile = null;
+  try {
+    const { data, error } = await db.from('customer_profiles').select('*').eq('id', user.id).maybeSingle();
+    if (error && error.code !== 'PGRST116') console.warn('profile fetch', error);
+    profile = data || null;
+  } catch (e) {
+    console.warn('profile fetch exception', e);
+  }
+
   const avatarPath = `${user.id}/avatar.jpg`;
   const { data: urlData } = db.storage.from('avatars').getPublicUrl(avatarPath);
   let avatarUrl = profile?.photo_url || urlData.publicUrl;
   
-  // Try to show if exists
-  const testImg = new Image();
-  testImg.onload = () => setAvatars(avatarUrl + '?t=' + Date.now());
-  testImg.src = avatarUrl;
-
   function setAvatars(url) {
     ['hAv','pAv','dAv'].forEach(id => {
       const el = document.getElementById(id);
       if (!el) return;
-      el.innerHTML = `<img src="${url}" style="width:100%;height:100%;object-fit:cover;border-radius:16px" alt="">`;
+      el.innerHTML = `<img src="${url}" style="width:100%;height:100%;object-fit:cover;border-radius:14px" alt="">`;
     });
+  }
+
+  // Try to show if exists - with fallback
+  if (profile?.photo_url) {
+    setAvatars(profile.photo_url + '?t=' + Date.now());
+  } else {
+    const testImg = new Image();
+    testImg.onload = () => setAvatars(avatarUrl + '?t=' + Date.now());
+    testImg.onerror = () => {}; // no avatar yet, keep initials
+    testImg.src = avatarUrl;
   }
 
   const avs = [document.getElementById('pAv'), document.getElementById('hAv')].filter(Boolean);
@@ -177,7 +191,7 @@ async function initCustomerProfile() {
     const extra = document.createElement('div');
     extra.id = 'extraProfile';
     extra.className = 'card';
-    extra.style.cssText = 'margin-top:12px;padding:16px;background:var(--card);border-radius:16px;box-shadow:var(--shadow)';
+    extra.style.cssText = 'margin-top:12px;padding:16px;background:var(--card);border-radius:16px;';
     extra.innerHTML = `
       <h4 style="margin:0 0 12px;font-weight:800">My Information</h4>
       <label style="display:block;margin:8px 0 4px;font-weight:600;font-size:13px">Phone</label>
@@ -200,7 +214,7 @@ async function initCustomerProfile() {
       const { error } = await db.from('customer_profiles').upsert({
         id: user.id, phone: document.getElementById('custPhone').value,
         address: document.getElementById('custAddr').value, bio: document.getElementById('custBio').value
-      });
+      }, { onConflict: 'id' });
       btn.textContent = 'Save Profile'; btn.disabled = false;
       const msg = document.getElementById('custMsg');
       if (error) msg.textContent = error.message; else { msg.textContent = '✓ Saved!'; setTimeout(()=>msg.textContent='',2000); }
@@ -221,8 +235,8 @@ async function uploadAvatar(userId, onSuccess) {
     if (error) return alert('Upload failed: ' + error.message);
     const { data } = db.storage.from('avatars').getPublicUrl(path);
     const url = data.publicUrl;
-    await db.from('customer_profiles').upsert({ id: userId, photo_url: url });
-    await db.from('merchants').update({ photo_url: url }).eq('id', userId);
+    await db.from('customer_profiles').upsert({ id: userId, photo_url: url }, { onConflict: 'id' });
+    try { await db.from('merchants').update({ photo_url: url }).eq('id', userId); } catch(e){}
     onSuccess(url + '?t=' + Date.now());
     alert('✓ Photo updated!');
   };
@@ -239,7 +253,6 @@ document.addEventListener('DOMContentLoaded', () => {
   if (fsearch) fsearch.addEventListener('submit', e => { e.preventDefault(); filterProviders(); });
   q?.addEventListener('input', filterProviders);
   
-  // Booking form
   document.getElementById('bcancel')?.addEventListener('click', () => document.getElementById('book').close());
   document.getElementById('bform')?.addEventListener('submit', async e => {
     e.preventDefault();
@@ -262,7 +275,6 @@ document.addEventListener('DOMContentLoaded', () => {
     else { dlg.close(); alert('Booking sent!'); loadMyBookings(); }
   });
   
-  // Auth
   document.getElementById('pAuth')?.addEventListener('click', () => {
     if (currentUser) { db.auth.signOut().then(()=>location.reload()); }
     else document.getElementById('auth')?.showModal();
