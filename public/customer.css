@@ -5,8 +5,51 @@ html,body{background:var(--cream);color:var(--navy);font-family:'Plus Jakarta Sa
 body{max-width:480px;margin:0 auto;padding-bottom:calc(92px + env(safe-area-inset-bottom,0px))}
 .hide{display:none!important}
 .mute{color:var(--muted);font-size:13px}
-.empty{text-align:center;color:var(--muted);padding:28px 12px}
 :focus-visible{outline:3px solid #4aa3e8;outline-offset:2px}
+
+/* ========== Improved Empty States ========== */
+.empty,
+.empty-state{
+  text-align:center;
+  color:var(--muted);
+  padding:36px 16px;
+}
+.empty-state.compact{padding:18px 12px}
+.empty-icon{
+  font-size:42px;
+  line-height:1;
+  margin-bottom:12px;
+  opacity:.9;
+}
+.empty-state h3{
+  color:var(--navy);
+  font-size:18px;
+  font-weight:800;
+  margin-bottom:8px;
+}
+.empty-state p{
+  font-size:14px;
+  line-height:1.45;
+  margin:0 auto 16px;
+  max-width:280px;
+}
+.empty-actions{
+  display:flex;
+  flex-wrap:wrap;
+  gap:10px;
+  justify-content:center;
+  margin-bottom:14px;
+}
+.empty-tip{
+  font-size:13px;
+  margin-top:6px;
+}
+.empty-tip a{
+  color:var(--or);
+  font-weight:700;
+  text-decoration:none;
+}
+.empty-tip a:hover{text-decoration:underline}
 
 /* header */
 .top{display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top,0px)) 14px 14px;
