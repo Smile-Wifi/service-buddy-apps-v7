@@ -1,31 +1,39 @@
+/* ========== Helpers ========== */
+const $ = (id) => document.getElementById(id);
+
 /* ========== AI Marketing Tools ========== */
 
 async function generateCaption() {
-  const service = $("aiService")?.value || "general service";
-  const name = $("aiBusiness")?.value || "My Business";
-  const loc = $("aiLocation")?.value || "Philippines";
+  const select = $("mks");
+  const service = select?.options[select.selectedIndex]?.text || "general service";
 
-  const btn = $("btnCaption");
+  const btn = $("mkg");
+  if (!btn) return;
+
   btn.disabled = true;
   btn.textContent = "Generating...";
 
   try {
-    // You can also call a dedicated /api/generate-caption if you want
-    // For now we keep it simple and use a good prompt locally or via Meta
-    const prompt = `You are an expert social media marketer...`; // use the prompt from above
-
-    // Example: call your own route or Meta for text
-    const res = await fetch("/api/generate-caption", { // create this route too if needed
+    const res = await fetch("/api/generate-caption", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ service_type: service, business_name: name, location: loc }),
+      body: JSON.stringify({
+        service_type: service,
+        business_name: "My Business",
+        location: "Philippines"
+      }),
     });
 
     const data = await res.json();
+
     if (data.success) {
-      $("aiCaptionShort").value = data.short;
-      $("aiCaptionLong").value = data.long;
-      $("aiHashtags").value = data.hashtags.join(" ");
+      const ta = $("mkc");
+      if (ta) {
+        ta.hidden = false;
+        ta.value = `${data.short}\n\n${data.long}\n\n${(data.hashtags || []).join(" ")}`;
+      }
+      const copyBtn = $("mkcp");
+      if (copyBtn) copyBtn.hidden = false;
     } else {
       alert(data.error || "Failed to generate caption");
     }
@@ -33,16 +41,17 @@ async function generateCaption() {
     alert("Error: " + e.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = "Generate Caption & Hashtags";
+    btn.textContent = "Generate caption & hashtags";
   }
 }
 
 async function generatePoster() {
-  const service = $("aiService")?.value || "service";
-  const name = $("aiBusiness")?.value || "My Business";
-  const loc = $("aiLocation")?.value || "Philippines";
+  const select = $("mks");
+  const service = select?.options[select.selectedIndex]?.text || "service";
 
-  const btn = $("btnPoster");
+  const btn = $("mkpb");
+  if (!btn) return;
+
   btn.disabled = true;
   btn.textContent = "Creating poster...";
 
@@ -52,17 +61,22 @@ async function generatePoster() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         service_type: service,
-        business_name: name,
-        location: loc,
+        business_name: "My Business",
+        location: "Philippines"
       }),
     });
 
     const data = await res.json();
+
     if (data.success) {
-      $("aiPosterPreview").src = data.image;
-      $("aiPosterPreview").classList.remove("hide");
-      $("aiPosterDownload").href = data.image;
-      $("aiPosterDownload").classList.remove("hide");
+      const box = $("mkp");
+      if (box) {
+        box.hidden = false;
+        box.innerHTML = `
+          <img src="${data.image}" alt="Generated poster" style="width:100%;border-radius:12px;display:block">
+          <a href="${data.image}" download="poster.webp" class="cta" style="margin-top:10px;display:inline-block">Download Poster</a>
+        `;
+      }
     } else {
       alert(data.error || "Failed to generate poster");
     }
@@ -70,16 +84,19 @@ async function generatePoster() {
     alert("Error: " + e.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = "Create Poster";
+    btn.textContent = "Create poster";
   }
 }
 
 async function generateVideo() {
-  const service = $("aiService")?.value || "service";
+  const select = $("mks");
+  const service = select?.options[select.selectedIndex]?.text || "service";
 
-  const btn = $("btnVideo");
+  const btn = $("mkvb");
+  if (!btn) return;
+
   btn.disabled = true;
-  btn.textContent = "Generating video (this can take 20-60s)...";
+  btn.textContent = "Generating video (20–60s)...";
 
   try {
     const res = await fetch("/api/generate-video", {
@@ -89,11 +106,16 @@ async function generateVideo() {
     });
 
     const data = await res.json();
+
     if (data.success) {
-      $("aiVideoPreview").src = data.video;
-      $("aiVideoPreview").classList.remove("hide");
-      $("aiVideoDownload").href = data.video;
-      $("aiVideoDownload").classList.remove("hide");
+      const box = $("mkp");
+      if (box) {
+        box.hidden = false;
+        box.innerHTML = `
+          <video src="${data.video}" controls style="width:100%;border-radius:12px;display:block"></video>
+          <a href="${data.video}" download="promo.mp4" class="cta" style="margin-top:10px;display:inline-block">Download Video</a>
+        `;
+      }
     } else {
       alert(data.error || "Failed to generate video");
     }
@@ -101,43 +123,45 @@ async function generateVideo() {
     alert("Error: " + e.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = "Create Video";
+    btn.textContent = "Create video";
   }
 }
 
 /* ========== Theme Panel (floating button) ========== */
 (function () {
-  const btn = document.querySelector(".sb-hamburger");
-  const overlay = document.querySelector(".sb-overlay");
-  const panel = document.querySelector(".sb-panel");
-  const closeBtn = panel?.querySelector(".close");
+  function init() {
+    const btn = document.querySelector(".sb-hamburger");
+    const overlay = document.querySelector(".sb-overlay");
+    const panel = document.querySelector(".sb-panel");
+    const closeBtn = panel?.querySelector(".close");
 
-  if (!btn || !overlay || !panel) return;
+    if (!btn || !overlay || !panel) return;
 
-  function openPanel() {
-    panel.classList.add("open");
-    overlay.classList.add("open");
-    document.body.style.overflow = "hidden";
-  }
+    function openPanel() {
+      panel.classList.add("open");
+      overlay.classList.add("open");
+      document.body.style.overflow = "hidden";
+    }
 
-  function closePanel() {
-    panel.classList.remove("open");
-    overlay.classList.remove("open");
-    document.body.style.overflow = "";
-  }
+    function closePanel() {
+      panel.classList.remove("open");
+      overlay.classList.remove("open");
+      document.body.style.overflow = "";
+    }
 
-  btn.addEventListener("click", openPanel);
-  overlay.addEventListener("click", closePanel);
-  closeBtn?.addEventListener("click", closePanel);
+    btn.addEventListener("click", openPanel);
+    overlay.addEventListener("click", closePanel);
+    closeBtn?.addEventListener("click", closePanel);
 
-  // Theme switching
-  const themeBtns = panel.querySelectorAll(".theme-opt");
-  const currentLabel = document.getElementById("currentThemeLabel");
+    // Theme switching
+    const themeBtns = panel.querySelectorAll(".theme-opt");
+    const currentLabel = document.getElementById("currentThemeLabel");
 
-function applyTheme(theme) {
+    function applyTheme(theme) {
       document.documentElement.setAttribute("data-theme", theme);
       try { localStorage.setItem("sb_theme", theme); } catch (e) {}
       if (currentLabel) currentLabel.textContent = theme;
+
       themeBtns.forEach((b) => {
         const isActive = b.dataset.theme === theme;
         b.classList.toggle("active", isActive);
@@ -153,16 +177,6 @@ function applyTheme(theme) {
     themeBtns.forEach((b) => {
       b.addEventListener("click", () => applyTheme(b.dataset.theme));
     });
-
-    // Wire the buttons - safe even if functions are defined later / elsewhere
-    const btnCaption = $("btnCaption");
-    if (btnCaption) btnCaption.addEventListener("click", () => { if (typeof generateCaption === "function") generateCaption(); });
-
-    const btnPoster = $("btnPoster");
-    if (btnPoster) btnPoster.addEventListener("click", () => { if (typeof generatePoster === "function") generatePoster(); });
-
-    const btnVideo = $("btnVideo");
-    if (btnVideo) btnVideo.addEventListener("click", () => { if (typeof generateVideo === "function") generateVideo(); });
   }
 
   if (document.readyState === "loading") {
@@ -171,3 +185,22 @@ function applyTheme(theme) {
     init();
   }
 })();
+
+/* ========== Wire AI buttons ========== */
+document.addEventListener("DOMContentLoaded", () => {
+  $("mkg")?.addEventListener("click", generateCaption);
+  $("mkpb")?.addEventListener("click", generatePoster);
+  $("mkvb")?.addEventListener("click", generateVideo);
+
+  // Copy caption button
+  $("mkcp")?.addEventListener("click", () => {
+    const ta = $("mkc");
+    if (ta) {
+      ta.select();
+      navigator.clipboard.writeText(ta.value).then(() => {
+        // optional toast
+        alert("Caption copied!");
+      });
+    }
+  });
+});
