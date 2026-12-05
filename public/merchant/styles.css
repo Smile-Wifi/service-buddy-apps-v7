@@ -1217,3 +1217,148 @@ nav {
 :root[data-theme="dark"] { color-scheme: dark; }
 h2[tabindex="-1"]:focus { outline: none; }
 
+/* ========== Theme Panel (coexists with main drawer) ========== */
+.sb-hamburger {
+  position: fixed;
+  right: max(14px, calc((100vw - 440px) / 2 + 14px));
+  bottom: calc(90px + env(safe-area-inset-bottom, 0px));
+  z-index: 12;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--navy);
+  color: #fff;
+  font-size: 22px;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 6px 20px rgba(11, 22, 84, 0.35);
+  border: 2px solid rgba(255,255,255,0.15);
+  transition: transform 0.2s var(--ease), background 0.2s;
+}
+.sb-hamburger:active {
+  transform: scale(0.92);
+}
+.sb-hamburger:hover {
+  background: var(--navy2);
+}
+
+.sb-overlay {
+  position: fixed;
+  inset: 0;
+  left: max(0px, calc((100vw - 440px) / 2));
+  width: min(100vw, 440px);
+  background: rgba(5, 8, 30, 0.55);
+  z-index: 40;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.28s var(--ease), visibility 0.28s;
+  backdrop-filter: blur(4px);
+}
+.sb-overlay.open {
+  opacity: 1;
+  visibility: visible;
+}
+
+.sb-panel {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  right: max(0px, calc((100vw - 440px) / 2));
+  width: min(300px, 85vw);
+  z-index: 41;
+  background: var(--card);
+  color: var(--ink);
+  padding: 20px 18px;
+  overflow-y: auto;
+  transform: translateX(105%);
+  visibility: hidden;
+  transition: transform 0.32s var(--ease), visibility 0.32s;
+  box-shadow: -8px 0 32px rgba(0,0,0,0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sb-panel.open {
+  transform: none;
+  visibility: visible;
+}
+.sb-panel .close {
+  align-self: flex-end;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  font-size: 22px;
+  color: var(--mute);
+  display: grid;
+  place-items: center;
+  transition: background 0.2s;
+}
+.sb-panel .close:hover {
+  background: var(--bg);
+}
+.sb-panel h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+}
+.sb-panel .muted {
+  color: var(--mute);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.sb-panel .nav-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  text-decoration: none;
+  transition: background 0.2s;
+}
+.sb-panel .nav-link:hover {
+  background: var(--bg);
+}
+.sb-panel hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 8px 0;
+}
+.sb-panel h3 {
+  margin: 8px 0 4px;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 8px;
+}
+.theme-opt {
+  background: var(--bg);
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 10px;
+  text-align: left;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--ink);
+  transition: border-color 0.2s, transform 0.15s;
+}
+.theme-opt:active {
+  transform: scale(0.97);
+}
+.theme-opt.active,
+.theme-opt[aria-pressed="true"] {
+  border-color: var(--or);
+  box-shadow: 0 0 0 3px rgba(244, 102, 27, 0.2);
+}
+.theme-swatch {
+  width: 100%;
+  height: 28px;
+  border-radius: 8px;
+  margin-bottom: 8px;
+}

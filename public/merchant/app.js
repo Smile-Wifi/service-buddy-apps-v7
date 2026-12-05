@@ -105,9 +105,69 @@ async function generateVideo() {
   }
 }
 
-// Wire the buttons
-document.addEventListener("DOMContentLoaded", () => {
-  $("btnCaption")?.addEventListener("click", generateCaption);
-  $("btnPoster")?.addEventListener("click", generatePoster);
-  $("btnVideo")?.addEventListener("click", generateVideo);
-});
+/* ========== Theme Panel (floating button) ========== */
+(function () {
+  const btn = document.querySelector(".sb-hamburger");
+  const overlay = document.querySelector(".sb-overlay");
+  const panel = document.querySelector(".sb-panel");
+  const closeBtn = panel?.querySelector(".close");
+
+  if (!btn || !overlay || !panel) return;
+
+  function openPanel() {
+    panel.classList.add("open");
+    overlay.classList.add("open");
+    document.body.style.overflow = "hidden";
+  }
+
+  function closePanel() {
+    panel.classList.remove("open");
+    overlay.classList.remove("open");
+    document.body.style.overflow = "";
+  }
+
+  btn.addEventListener("click", openPanel);
+  overlay.addEventListener("click", closePanel);
+  closeBtn?.addEventListener("click", closePanel);
+
+  // Theme switching
+  const themeBtns = panel.querySelectorAll(".theme-opt");
+  const currentLabel = document.getElementById("currentThemeLabel");
+
+function applyTheme(theme) {
+      document.documentElement.setAttribute("data-theme", theme);
+      try { localStorage.setItem("sb_theme", theme); } catch (e) {}
+      if (currentLabel) currentLabel.textContent = theme;
+      themeBtns.forEach((b) => {
+        const isActive = b.dataset.theme === theme;
+        b.classList.toggle("active", isActive);
+        b.setAttribute("aria-pressed", String(isActive));
+      });
+    }
+
+    // Init current theme
+    let saved = "teal";
+    try { saved = localStorage.getItem("sb_theme") || "teal"; } catch (e) {}
+    applyTheme(saved);
+
+    themeBtns.forEach((b) => {
+      b.addEventListener("click", () => applyTheme(b.dataset.theme));
+    });
+
+    // Wire the buttons - safe even if functions are defined later / elsewhere
+    const btnCaption = $("btnCaption");
+    if (btnCaption) btnCaption.addEventListener("click", () => { if (typeof generateCaption === "function") generateCaption(); });
+
+    const btnPoster = $("btnPoster");
+    if (btnPoster) btnPoster.addEventListener("click", () => { if (typeof generatePoster === "function") generatePoster(); });
+
+    const btnVideo = $("btnVideo");
+    if (btnVideo) btnVideo.addEventListener("click", () => { if (typeof generateVideo === "function") generateVideo(); });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();
